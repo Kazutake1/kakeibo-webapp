@@ -1,7 +1,7 @@
 // Data model, validation, local persistence, and shared calculations.
 const TYPES = [
   {key:'income',label:'収入'}, {key:'tax',label:'社会保険・税金'}, {key:'saving',label:'貯蓄'}, {key:'self',label:'自己投資'},
-  {key:'fixed',label:'固定費'}, {key:'special',label:'特別費'}, {key:'variable',label:'変動費'}
+  {key:'fixed',label:'固定費'}, {key:'special',label:'サブスクリプション'}, {key:'variable',label:'変動費'}
 ];
 const DEFAULT_CATS = {
   income:['給与','ボーナス','配当収入','その他の収入'],
