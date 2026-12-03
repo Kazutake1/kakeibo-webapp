@@ -443,10 +443,13 @@ test('expense history shows non-variable expenses and supports edit delete and f
   await expect(card.locator('.expense-history-filter.active')).toHaveText('変動費以外');
   await expect(card.locator('[data-expense-id="tax-history"]')).toBeVisible();
   await expect(card.locator('[data-expense-id="self-history"]')).toBeVisible();
-  await expect(card.locator('[data-expense-id="special-history"]')).toBeVisible();
-  await expect(card.locator('[data-expense-id="special-history"] .expense-history-type')).toHaveText('サブスクリプション');
-  await expect(card.locator('[data-expense-id="special-history"]')).toContainText('特別支出');
-  await expect(card.locator('[data-expense-id="special-history"] .expense-history-amount')).toHaveText('¥12,800');
+  await expect(card.locator('[data-expense-id="special-history"]')).toHaveCount(0);
+  const subscription=card.locator('[data-expense-type="special"]');
+  await expect(subscription).toBeVisible();
+  await expect(subscription.locator('.expense-history-type')).toHaveText('サブスクリプション');
+  await expect(subscription).toContainText('予算から自動計上');
+  await expect(subscription).toContainText('旧取引 1件');
+  await expect(subscription.locator('.expense-history-amount')).toHaveText('¥0');
   await expect(card.locator('[data-expense-id="variable-history"]')).toHaveCount(0);
   await expect(card.locator('[data-expense-type="fixed"]')).toBeVisible();
 
@@ -460,7 +463,11 @@ test('expense history shows non-variable expenses and supports edit delete and f
   await expect(card.locator('[data-expense-id="self-history"]')).toHaveCount(0);
 
   await card.getByRole('button',{name:'サブスクリプション',exact:true}).click();
-  await expect(card.locator('[data-expense-id="special-history"]')).toBeVisible();
+  await expect(card.locator('[data-expense-type="special"]')).toBeVisible();
+  await expect(card.locator('[data-expense-type="fixed"]')).toHaveCount(0);
+  await card.getByRole('button',{name:'予算設定へ'}).click();
+  await expect(page.locator('section[data-panel="budget"]')).toHaveClass(/active/);
+  await page.locator('#tabs [data-tab="expense"]').click();
   await expect(card.locator('[data-expense-id="variable-history"]')).toHaveCount(0);
   await card.getByRole('button',{name:'変動費',exact:true}).click();
   await expect(card.locator('[data-expense-id="variable-history"]')).toBeVisible();
@@ -488,13 +495,13 @@ test('subscription type rename preserves stored categories, budget and transacti
   await expect(page.locator('#budgetOverview [data-budget-section="special"] h3')).toContainText('サブスクリプション');
   await expect(page.locator('#donutLegend .donut-legend-name').filter({hasText:'サブスクリプション'})).toHaveCount(1);
   await page.locator('#tabs [data-tab="expense"]').click();
-  await expect(page.locator('#expenseCalendarWrap').locator('..').locator('h2')).toContainText('サブスクリプション');
+  await expect(page.locator('#expenseCalendarWrap').locator('..').locator('h2')).not.toContainText('サブスクリプション');
   await page.locator('#tabs [data-tab="budget"]').click();
   await expect(page.locator('#budgetEditor h3').filter({hasText:'サブスクリプション'})).toHaveCount(1);
   await expect(page.locator('#itemType option[value="special"]')).toHaveText('サブスクリプション');
   await page.locator('#tabs [data-tab="dashboard"]').click();
   await page.locator('#addTxBtn').click();
-  await expect(page.locator('#txType option[value="special"]')).toHaveText('サブスクリプション');
+  await expect(page.locator('#txType option[value="special"]')).toHaveCount(0);
   await page.locator('#txCancel').click();
   const data=await page.evaluate(()=>({stored:JSON.parse(localStorage.getItem('kakeibo-v1')),categories:{special:catsFor('special'),variable:catsFor('variable')},transactions:state.transactions,specialBudget:getBudget().special,variableBudget:getBudget().variable,specialTotal:typeSum('special'),variableTotal:typeSum('variable')}));
   expect(data.stored).toEqual(fixture);
@@ -504,6 +511,56 @@ test('subscription type rename preserves stored categories, budget and transacti
   expect(data.variableBudget).toEqual({特別費:5000});
   expect(data.specialTotal).toBe(1200);
   expect(data.variableTotal).toBe(3456);
+});
+
+test('subscriptions count monthly budgets once, preserve old records, and inherit budget changes', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const date=currentDateKey(), month=date.slice(0,7);
+  const today=new Date(), pastDate=new Date(today.getFullYear(),today.getMonth()-1,1), nextDate=new Date(today.getFullYear(),today.getMonth()+1,1);
+  const key=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  const past=key(pastDate),next=key(nextDate);
+  const fixture={
+    categories:{fixed:['家賃'],special:['サービスA','サービスB'],variable:['特別費']},
+    budgets:{
+      [past]:{fixed:{家賃:60000},special:{サービスA:1000,サービスB:0},variable:{特別費:5000}},
+      [month]:{fixed:{家賃:60000},special:{サービスA:3000,サービスB:1000},variable:{特別費:5000}},
+      [next]:{fixed:{家賃:60000},special:{サービスA:3000,サービスB:1000},variable:{特別費:5000}}
+    },
+    transactions:[
+      {id:'old-special',date,type:'special',category:'サービスA',item:'旧実績',amount:9999,amountExpression:'9999',memo:''},
+      {id:'moved-variable',date,type:'variable',category:'特別費',item:'移動済み',amount:2000,amountExpression:'2000',memo:''},
+      {id:'income-fixture',date,type:'income',category:'給与',item:'給料',amount:100000,amountExpression:'100000',memo:''}
+    ]
+  };
+  await page.addInitScript(data=>localStorage.setItem('kakeibo-v1',JSON.stringify(data)),fixture);
+  await page.goto('/');
+  const expectTotals=async(amount,expense,balance)=>{
+    await expect(page.locator('#budgetOverview [data-budget-section="special"] .total')).toContainText(amount);
+    await expect(page.locator('#summaryCards [data-summary-key="expense"] .value')).toHaveText(expense);
+    await expect(page.locator('#summaryCards [data-summary-key="balance"] .value')).toHaveText(balance);
+    await expect(page.locator('#summaryCards [data-summary-key="fixed"] .value')).toHaveText('¥60,000');
+    await expect(page.locator('#donutLegend .donut-legend-row').filter({hasText:'サブスクリプション'}).locator('.donut-value-amount')).toHaveText(amount);
+  };
+  await expectTotals('¥4,000','¥66,000','¥34,000');
+  await expect(page.locator('#budgetOverview [data-budget-section="special"] .row').filter({hasText:'サービスA'}).locator('.fixed-budget')).toHaveText('¥3,000');
+  await page.locator('#tabs [data-tab="expense"]').click();
+  await expect(page.locator('#expenseHistoryList [data-expense-type="special"] .expense-history-amount')).toHaveText('¥4,000');
+  await expect(page.locator('#expenseHistoryList [data-expense-id="old-special"]')).toHaveCount(0);
+  await expect(page.locator('#expenseCalendarWrap [data-calendar-type="special"]')).toHaveCount(0);
+  await page.locator('#expenseHistoryFilters').getByRole('button',{name:'サブスクリプション',exact:true}).click();
+  await page.locator('#expenseHistoryList [data-expense-type="special"] button').click();
+  await page.locator('#budgetEditor [data-budget-action="edit"]').click();
+  await page.locator('#budgetDialog [data-budget-type="special"][data-budget-cat="サービスA"]').fill('5000');
+  await page.locator('#budgetSave').click();
+  await page.locator('#tabs [data-tab="dashboard"]').click();
+  await expectTotals('¥6,000','¥68,000','¥32,000');
+  const saved=await page.evaluate(({past,month,next})=>({stored:JSON.parse(localStorage.getItem('kakeibo-v1')),past:state.budgets[past].special,current:state.budgets[month].special,next:state.budgets[next].special,actual:typeSum('special'),effective:effectiveTypeSum('special')}),{past,month,next});
+  expect(saved.stored.transactions).toEqual(fixture.transactions);
+  expect(saved.past).toEqual(fixture.budgets[past].special);
+  expect(saved.current).toEqual({サービスA:5000,サービスB:1000});
+  expect(saved.next).toEqual(saved.current);
+  expect(saved.actual).toBe(9999);
+  expect(saved.effective).toBe(6000);
 });
 
 test('mobile expense history gap matches calendar gap', async ({ page }) => {
@@ -864,7 +921,7 @@ test('desktop expense daily and weekly totals turn red only above limits', async
   await expect(secondWeekTotal).not.toHaveClass(/expense-limit-over/);
 });
 
-test('PC and iPad expense calendar includes variable, self-investment, and subscriptions only', async ({ page }) => {
+test('PC and iPad expense calendar includes variable and self-investment, not budget-based expenses', async ({ page }) => {
   const date='2026-09-17';
   const transactions=[
     {id:'calendar-variable',date,type:'variable',category:'セブンイレブン',item:'variable',amount:100,amountExpression:'100',memo:''},
@@ -881,7 +938,7 @@ test('PC and iPad expense calendar includes variable, self-investment, and subsc
 
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="variable"]')).toHaveCount(50);
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]')).toHaveCount(20);
-    await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="special"]')).toHaveCount(5);
+    await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="special"]')).toHaveCount(0);
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="fixed"]')).toHaveCount(0);
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="tax"]')).toHaveCount(0);
     await expect(page.locator('#expenseCalendarWrap .cal-cat-type')).toHaveCount(0);
@@ -889,8 +946,7 @@ test('PC and iPad expense calendar includes variable, self-investment, and subsc
     expect(selfItemLabels).toEqual(Array(5).fill('書籍'));
     expect(selfItemLabels.join('')).not.toContain('自己投資');
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]', {hasText:'¥200'})).toHaveCount(1);
-    await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="special"]', {hasText:'¥300'})).toHaveCount(1);
-    await expect(page.locator('#expenseCalendarWrap .expense-week-total-row', {hasText:'¥600'})).toHaveCount(1);
+    await expect(page.locator('#expenseCalendarWrap .expense-week-total-row', {hasText:'¥300'})).toHaveCount(1);
 
     const learningRow=page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]',{hasText:'学習'}).filter({has:page.locator('td[onclick*="2026-09-17"]')});
     await learningRow.locator('td[onclick*="2026-09-17"]').click();
@@ -1746,7 +1802,7 @@ test('iPhone expense calendar aligns dates regardless of whether an expense amou
   }
 });
 
-test('iPhone expense calendar and summaries include self-investment and subscriptions only', async ({page})=>{
+test('iPhone expense calendar and summaries exclude budget-based expenses', async ({page})=>{
   const date='2026-09-17';
   await page.setViewportSize({width:390,height:844});
   await openApp(page,{transactions:[
@@ -1759,16 +1815,16 @@ test('iPhone expense calendar and summaries include self-investment and subscrip
   await page.locator('#mobileNav [data-tab="expense"]').click();
   await page.evaluate(()=>setMobileDailyDate(new Date(2026,8,17)));
 
-  await expect(page.locator('#expenseMonthCalendar [data-expense-date="2026-09-17"] .mobile-cal-money')).toHaveText('¥600');
-  await expect(page.locator('#expenseDayTotal')).toHaveText('¥600');
-  await expect(page.locator('#expenseSummaryDay')).toHaveText('¥600');
-  await expect(page.locator('#expenseSummaryWeek')).toHaveText('¥600');
-  await expect(page.locator('#expenseSummaryMonth')).toHaveText('¥600');
+  await expect(page.locator('#expenseMonthCalendar [data-expense-date="2026-09-17"] .mobile-cal-money')).toHaveText('¥300');
+  await expect(page.locator('#expenseDayTotal')).toHaveText('¥300');
+  await expect(page.locator('#expenseSummaryDay')).toHaveText('¥300');
+  await expect(page.locator('#expenseSummaryWeek')).toHaveText('¥300');
+  await expect(page.locator('#expenseSummaryMonth')).toHaveText('¥300');
   await expect(page.locator('#expenseCategoryList [data-category-type="variable"]')).toContainText('変動費');
   await expect(page.locator('#expenseCategoryList [data-category-type="self"]')).toContainText('自己投資');
-  await expect(page.locator('#expenseCategoryList [data-category-type="special"]')).toContainText('サブスクリプション');
+  await expect(page.locator('#expenseCategoryList [data-category-type="special"]')).toHaveCount(0);
   await expect(page.locator('#expenseCategoryList [data-calendar-type="self"]',{hasText:'書籍'})).toContainText('¥200');
-  await expect(page.locator('#expenseCategoryList [data-calendar-type="special"]',{hasText:'特別支出'})).toContainText('¥300');
+  await expect(page.locator('#expenseCategoryList [data-calendar-type="special"]')).toHaveCount(0);
 
   await page.locator('#expenseCategoryList [data-calendar-type="self"]',{hasText:'学習'}).click();
   await expect(page.locator('#dailyEntryDialog')).toBeVisible();
