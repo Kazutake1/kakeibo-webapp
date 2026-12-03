@@ -107,10 +107,11 @@ function monthTx(){let k=ym(); return state.transactions.filter(t=>typeof t.date
 function sum(arr){return arr.reduce((a,b)=>a+(+b||0),0)}
 function typeSum(type){return sum(monthTx().filter(t=>t.type===type).map(t=>t.amount))}
 function budgetTypeSum(type){return sum(Object.values(getBudget()[type]||{}))}
+function isBudgetExpenseType(type){return type==='fixed'||type==='special'}
 function effectiveTypeSum(type){
-  // Fixed expenses are treated as monthly expenses automatically from their budget.
-  // Actual fixed-expense transactions are not added again, preventing double counting.
-  return type==='fixed'?budgetTypeSum('fixed'):typeSum(type)
+  // Fixed expenses and subscriptions are counted from monthly budgets only.
+  // Legacy transactions are retained but not added again.
+  return isBudgetExpenseType(type)?budgetTypeSum(type):typeSum(type)
 }
 function normalizeExpression(s){return String(s||'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[，,￥¥円\s]/g,'').replace(/[＋]/g,'+').replace(/[－−ー]/g,'-').replace(/[×＊]/g,'*').replace(/[÷／]/g,'/').replace(/[（]/g,'(').replace(/[）]/g,')').replace(/[＝=]$/,'')}
 function evaluateAmountExpression(raw){

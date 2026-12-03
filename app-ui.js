@@ -1,6 +1,6 @@
 // Navigation, screen rendering, dialogs, input handlers, theme, and app bootstrap.
 const tabs=[['dashboard','概要'],['expense','支出'],['income','収入'],['budget','予算'],['settings','設定']];
-const EXPENSE_CALENDAR_TYPES=['variable','self','special'];
+const EXPENSE_CALENDAR_TYPES=['variable','self'];
 let mobileDailyDate = new Date();
 let expenseHistoryFilter='nonvariable';
 function initNav(){for(const [k,l] of tabs){const b=document.createElement('button');b.className='tab'+(k==='dashboard'?' active':'');b.textContent=l;b.dataset.tab=k;document.querySelector('#tabs').appendChild(b);const m=b.cloneNode(true);m.className=k==='dashboard'?'active':'';m.dataset.tab=k;document.querySelector('#mobileNav').appendChild(m)} document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showPanel(b.dataset.tab))}
@@ -13,7 +13,7 @@ function showPanel(k){
 }
 function renderCurrentMonthViews(){renderMobileRecent();document.querySelector('#monthLabel').textContent=`${current.getFullYear()}年${current.getMonth()+1}月`;renderSummary();renderBudgetOverview();renderVariableStatus();renderCalendar();renderBudgetEditor();renderItemManager();renderExpenseHistory();scheduleChartDraw()}
 function render(){refreshQuickEntry();renderCurrentMonthViews();renderMobileDaily()}
-function renderMobileRecent(){const wrap=document.getElementById('mobileRecentList');if(!wrap)return;const rows=[...monthTx()].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5);if(!rows.length){wrap.innerHTML='<div class="recent-empty">まだ入力はありません</div>';return}wrap.innerHTML=rows.map(t=>{const d=(t.date||'').slice(5).replace('-','/');const sign=t.type==='income'?'+':'−';return `<div class="recent-row"><div class="recent-icon">${escapeHtml((t.category||'?').slice(0,1))}</div><div class="recent-main"><strong>${escapeHtml(t.item||t.category||'')}</strong><span>${d} ・ ${escapeHtml(t.category||'')}</span></div><div class="recent-amt ${t.type==='income'?'pos':''}">${sign}${money(t.amount).replace('¥','¥')}</div></div>`}).join('')}
+function renderMobileRecent(){const wrap=document.getElementById('mobileRecentList');if(!wrap)return;const rows=monthTx().filter(t=>t.type!=='special').sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5);if(!rows.length){wrap.innerHTML='<div class="recent-empty">まだ入力はありません</div>';return}wrap.innerHTML=rows.map(t=>{const d=(t.date||'').slice(5).replace('-','/');const sign=t.type==='income'?'+':'−';return `<div class="recent-row"><div class="recent-icon">${escapeHtml((t.category||'?').slice(0,1))}</div><div class="recent-main"><strong>${escapeHtml(t.item||t.category||'')}</strong><span>${d} ・ ${escapeHtml(t.category||'')}</span></div><div class="recent-amt ${t.type==='income'?'pos':''}">${sign}${money(t.amount).replace('¥','¥')}</div></div>`}).join('')}
 
 const EXPENSE_HISTORY_FILTERS=[
   ['nonvariable','変動費以外'],['all','すべて'],['tax','社会保険・税金'],['saving','貯蓄'],
@@ -25,19 +25,21 @@ function renderExpenseHistory(){
   if(!filters||!list)return;
   filters.innerHTML=EXPENSE_HISTORY_FILTERS.map(([key,label])=>`<button type="button" class="expense-history-filter${expenseHistoryFilter===key?' active':''}" onclick="setExpenseHistoryFilter('${key}')">${label}</button>`).join('');
 
-  let rows=monthTx().filter(t=>t.type!=='income'&&t.type!=='fixed');
+  let rows=monthTx().filter(t=>t.type!=='income'&&!isBudgetExpenseType(t.type));
   if(expenseHistoryFilter==='nonvariable')rows=rows.filter(t=>t.type!=='variable');
-  else if(expenseHistoryFilter!=='all'&&expenseHistoryFilter!=='fixed')rows=rows.filter(t=>t.type===expenseHistoryFilter);
-  else if(expenseHistoryFilter==='fixed')rows=[];
+  else if(expenseHistoryFilter!=='all')rows=rows.filter(t=>t.type===expenseHistoryFilter);
   rows=[...rows].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
 
-  const showFixed=expenseHistoryFilter==='nonvariable'||expenseHistoryFilter==='all'||expenseHistoryFilter==='fixed';
-  const fixedHtml=showFixed?`<div class="expense-history-row expense-history-fixed" data-expense-type="fixed">
+  const budgetHtml=TYPES.filter(t=>isBudgetExpenseType(t.key)&&['nonvariable','all',t.key].includes(expenseHistoryFilter)).map(t=>{
+    const legacyCount=t.key==='special'?monthTx().filter(tx=>tx.type===t.key).length:0;
+    const legacyNote=legacyCount?'<span>旧取引 '+legacyCount+'件は記録を保持・集計対象外</span>':'';
+    return `<div class="expense-history-row expense-history-fixed" data-expense-type="${t.key}">
     <div class="expense-history-date">毎月</div>
-    <div class="expense-history-main"><span class="expense-history-type">固定費</span><strong>予算から自動計上</strong><span>当月の固定費合計</span></div>
-    <div class="expense-history-amount">${money(budgetTypeSum('fixed'))}</div>
+    <div class="expense-history-main"><span class="expense-history-type">${t.label}</span><strong>予算から自動計上</strong><span>当月の${t.label}合計</span>${legacyNote}</div>
+    <div class="expense-history-amount">${money(budgetTypeSum(t.key))}</div>
     <div class="expense-history-actions"><button type="button" class="expense-history-edit" onclick="openFixedBudgetSettings()">予算設定へ</button></div>
-  </div>`:'';
+  </div>`
+  }).join('');
 
   const txHtml=rows.map(t=>{
     const typeLabel=TYPES.find(x=>x.key===t.type)?.label||t.type;
@@ -51,7 +53,7 @@ function renderExpenseHistory(){
       <div class="expense-history-actions"><button type="button" class="expense-history-edit" onclick="editTxEncoded('${encodeArg(t.id)}')">編集</button><button type="button" class="expense-history-delete" onclick="deleteExpenseHistoryTx('${encodeArg(t.id)}')">削除</button></div>
     </div>`
   }).join('');
-  list.innerHTML=fixedHtml+txHtml||'<div class="expense-history-empty">該当する支出はありません</div>';
+  list.innerHTML=budgetHtml+txHtml||'<div class="expense-history-empty">該当する支出はありません</div>';
 }
 window.setExpenseHistoryFilter=filter=>{
   if(!EXPENSE_HISTORY_FILTERS.some(([key])=>key===filter))return;
@@ -60,7 +62,7 @@ window.setExpenseHistoryFilter=filter=>{
 };
 window.deleteExpenseHistoryTx=encoded=>{
   const id=decodeURIComponent(encoded);
-  const index=state.transactions.findIndex(t=>t.id===id&&t.type!=='income'&&t.type!=='fixed');
+  const index=state.transactions.findIndex(t=>t.id===id&&t.type!=='income'&&!isBudgetExpenseType(t.type));
   if(index<0)return;
   const tx=state.transactions[index];
   const typeLabel=TYPES.find(t=>t.key===tx.type)?.label||tx.type;
@@ -134,14 +136,14 @@ function renderBudgetOverview(){
     // Always use the category master order. Never derive display order from budget object keys.
     const cats=[...catsFor(t.key)];
     const variable=t.key==='variable';
-    const fixed=t.key==='fixed';
+    const fixed=isBudgetExpenseType(t.key);
     const suffix=(variable||fixed)?' <span style="font-size:10px;font-weight:600;color:#63736c">・予算</span>':' <span style="font-size:10px;font-weight:600;color:#63736c"></span>';
 
     const rows=cats.map(c=>{
       const a=sum(monthTx().filter(x=>x.type===t.key&&x.category===c).map(x=>x.amount));
       const budgetValue=+(b[t.key]?.[c]||0);
 
-      // Fixed expenses: the configured monthly budget is the amount shown in the overview.
+      // Budget-based expenses: show configured monthly budget amounts.
       if(fixed){
         return `<div class="row"><span>${escapeHtml(c)}</span><strong class="fixed-budget">${money(budgetValue)}</strong></div>`
       }
@@ -188,13 +190,13 @@ function updateAmountPreview(){const raw=txAmount.value;const r=evaluateAmountEx
 
 function escapeHtml(s){return String(s).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
 function encodeArg(s){return encodeURIComponent(String(s)).replace(/'/g,'%27')}
-function populateType(){txType.innerHTML=TYPES.map(t=>`<option value="${t.key}">${t.label}</option>`).join(''); updateCats()}
+function populateType(){txType.innerHTML=TYPES.filter(t=>t.key!=='special').map(t=>`<option value="${t.key}">${t.label}</option>`).join(''); updateCats()}
 function updateCats(extra=''){let arr=catsFor(txType.value);let bud=getBudget()[txType.value]||{};let cats=[...new Set([...arr,...Object.keys(bud)])];if(extra&&!cats.includes(extra))cats.push(extra);txCategory.innerHTML=cats.map(c=>`<option>${escapeHtml(c)}</option>`).join('')}
 function initQuickEntry(){if(!document.getElementById('quickCategory'))return;const now=new Date();quickDateLabel.textContent=`${now.getMonth()+1}月${now.getDate()}日`;quickCategory.innerHTML=catsFor('variable').map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');quickCategory.onchange=()=>{if(!quickItem.value.trim())quickItem.placeholder=`例：${quickCategory.value}`};quickAmount.addEventListener('input',()=>{const r=evaluateAmountExpression(quickAmount.value);quickAmountResult.textContent=r.ok&&quickAmount.value.trim()?`合計 ${money(r.value)}`:''});quickSaveBtn.onclick=saveQuickEntry;quickFullBtn.onclick=()=>openTx()}
 function refreshQuickEntry(){if(!document.getElementById('quickCategory'))return;const prev=quickCategory.value;quickCategory.innerHTML=catsFor('variable').map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');if(catsFor('variable').includes(prev))quickCategory.value=prev;const now=new Date();quickDateLabel.textContent=`${now.getMonth()+1}月${now.getDate()}日`}
 function saveQuickEntry(){const expr=quickAmount.value.trim();const calc=evaluateAmountExpression(expr);if(!expr||!calc.ok){alert('金額を正しく入力してください');quickAmount.focus();return}const amount=calc.value;const now=new Date();const date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;const cat=quickCategory.value;state.transactions.push({id:newId(),date,type:'variable',category:cat,item:quickItem.value.trim(),amount,amountExpression:expr,memo:''});if(!saveState()){state.transactions.pop();return}current=new Date(now.getFullYear(),now.getMonth(),1);quickAmount.value='';quickAmountResult.textContent='保存しました';quickItem.value='';render();setTimeout(()=>{if(quickAmountResult.textContent==='保存しました')quickAmountResult.textContent=''},1200)}
-function openTx(id=null){txId.value=id||'';txDialogTitle.textContent=id?'収支を編集':'収支を追加'; if(id){let t=state.transactions.find(x=>x.id===id);txDate.value=t.date;txType.value=t.type;updateCats(t.category);txCategory.value=t.category;txItem.value=t.item;txAmount.value=t.amountExpression||t.amount;txMemo.value=t.memo||'';updateAmountPreview()}else{txDate.value=ym()+'-'+String(Math.min(new Date().getDate(),new Date(current.getFullYear(),current.getMonth()+1,0).getDate())).padStart(2,'0');txType.value='variable';updateCats();txItem.value='';txAmount.value='';txMemo.value='';updateAmountPreview()} txDialog.tabIndex=-1;txDate.disabled=true;try{txDialog.showModal()}finally{txDate.disabled=false}txDialog.focus()}
-txForm.onsubmit=e=>{e.preventDefault();const calc=evaluateAmountExpression(txAmount.value);if(!calc.ok){updateAmountPreview();txAmount.focus();return}let obj={id:txId.value||newId(),date:txDate.value,type:txType.value,category:txCategory.value,item:txItem.value.trim(),amount:calc.value,amountExpression:txAmount.value.trim(),memo:txMemo.value.trim()};let i=state.transactions.findIndex(x=>x.id===obj.id);const before=i>=0?state.transactions[i]:null;if(i>=0)state.transactions[i]=obj;else state.transactions.push(obj);if(!saveState()){if(i>=0)state.transactions[i]=before;else state.transactions.pop();return}txDialog.close();render()};
+function openTx(id=null){if(id&&state.transactions.some(t=>t.id===id&&t.type==='special')){alert('旧サブスクリプション取引は集計対象外です。予算設定から変更してください');return}txId.value=id||'';txDialogTitle.textContent=id?'収支を編集':'収支を追加'; if(id){let t=state.transactions.find(x=>x.id===id);txDate.value=t.date;txType.value=t.type;updateCats(t.category);txCategory.value=t.category;txItem.value=t.item;txAmount.value=t.amountExpression||t.amount;txMemo.value=t.memo||'';updateAmountPreview()}else{txDate.value=ym()+'-'+String(Math.min(new Date().getDate(),new Date(current.getFullYear(),current.getMonth()+1,0).getDate())).padStart(2,'0');txType.value='variable';updateCats();txItem.value='';txAmount.value='';txMemo.value='';updateAmountPreview()} txDialog.tabIndex=-1;txDate.disabled=true;try{txDialog.showModal()}finally{txDate.disabled=false}txDialog.focus()}
+txForm.onsubmit=e=>{e.preventDefault();if(!TYPES.some(t=>t.key===txType.value)||txType.value==='special'){alert('サブスクリプションは予算設定から変更してください');return}const calc=evaluateAmountExpression(txAmount.value);if(!calc.ok){updateAmountPreview();txAmount.focus();return}let obj={id:txId.value||newId(),date:txDate.value,type:txType.value,category:txCategory.value,item:txItem.value.trim(),amount:calc.value,amountExpression:txAmount.value.trim(),memo:txMemo.value.trim()};let i=state.transactions.findIndex(x=>x.id===obj.id);const before=i>=0?state.transactions[i]:null;if(i>=0)state.transactions[i]=obj;else state.transactions.push(obj);if(!saveState()){if(i>=0)state.transactions[i]=before;else state.transactions.pop();return}txDialog.close();render()};
 function bindBudgetEditorActions(){
   const editor=document.getElementById('budgetEditor');
   if(!editor||editor.dataset.budgetActionsBound==='1')return;
@@ -702,6 +704,7 @@ function renderCalendar(){
   renderTypeCalendar('expenseCalendarWrap',EXPENSE_CALENDAR_TYPES,expenseRows,'支出');
 }
 window.quickAddType=(date,type,encoded)=>{
+  if(type==='special')return;
   const cat=decodeURIComponent(encoded);
   const picked=dateFromPickerValue(date);
   const existing=state.transactions.some(t=>t.type===type&&t.date===date&&t.category===cat);
