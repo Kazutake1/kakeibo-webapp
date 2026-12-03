@@ -17,7 +17,7 @@ function renderMobileRecent(){const wrap=document.getElementById('mobileRecentLi
 
 const EXPENSE_HISTORY_FILTERS=[
   ['nonvariable','変動費以外'],['all','すべて'],['tax','社会保険・税金'],['saving','貯蓄'],
-  ['self','自己投資'],['special','特別費'],['variable','変動費'],['fixed','固定費']
+  ['self','自己投資'],['special','サブスクリプション'],['variable','変動費'],['fixed','固定費']
 ];
 function renderExpenseHistory(){
   const filters=document.getElementById('expenseHistoryFilters');

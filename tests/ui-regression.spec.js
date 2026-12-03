@@ -444,6 +444,9 @@ test('expense history shows non-variable expenses and supports edit delete and f
   await expect(card.locator('[data-expense-id="tax-history"]')).toBeVisible();
   await expect(card.locator('[data-expense-id="self-history"]')).toBeVisible();
   await expect(card.locator('[data-expense-id="special-history"]')).toBeVisible();
+  await expect(card.locator('[data-expense-id="special-history"] .expense-history-type')).toHaveText('サブスクリプション');
+  await expect(card.locator('[data-expense-id="special-history"]')).toContainText('特別支出');
+  await expect(card.locator('[data-expense-id="special-history"] .expense-history-amount')).toHaveText('¥12,800');
   await expect(card.locator('[data-expense-id="variable-history"]')).toHaveCount(0);
   await expect(card.locator('[data-expense-type="fixed"]')).toBeVisible();
 
@@ -456,6 +459,9 @@ test('expense history shows non-variable expenses and supports edit delete and f
   await card.locator('[data-expense-id="self-history"] .expense-history-delete').click();
   await expect(card.locator('[data-expense-id="self-history"]')).toHaveCount(0);
 
+  await card.getByRole('button',{name:'サブスクリプション',exact:true}).click();
+  await expect(card.locator('[data-expense-id="special-history"]')).toBeVisible();
+  await expect(card.locator('[data-expense-id="variable-history"]')).toHaveCount(0);
   await card.getByRole('button',{name:'変動費',exact:true}).click();
   await expect(card.locator('[data-expense-id="variable-history"]')).toBeVisible();
   await expect(card.locator('[data-expense-id="tax-history"]')).toHaveCount(0);
@@ -465,6 +471,40 @@ test('expense history shows non-variable expenses and supports edit delete and f
   await expect(page.locator('section[data-panel="budget"]')).toHaveClass(/active/);
 });
 
+
+test('subscription type rename preserves stored categories, budget and transactions without migration', async ({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const date=currentDateKey();
+  const fixture={
+    transactions:[
+      {id:'legacy-special',date,type:'special',category:'既存項目',item:'旧支出',amount:1200,amountExpression:'1200',memo:''},
+      {id:'moved-special',date,type:'variable',category:'特別費',item:'移動済み',amount:3456,amountExpression:'3456',memo:''}
+    ],
+    budgets:{[date.slice(0,7)]:{special:{既存項目:1200},variable:{特別費:5000}}},
+    categories:{special:['既存項目'],variable:['特別費']}
+  };
+  await page.addInitScript(fixture=>localStorage.setItem('kakeibo-v1',JSON.stringify(fixture)),fixture);
+  await page.goto('/');
+  await expect(page.locator('#budgetOverview [data-budget-section="special"] h3')).toContainText('サブスクリプション');
+  await expect(page.locator('#donutLegend .donut-legend-name').filter({hasText:'サブスクリプション'})).toHaveCount(1);
+  await page.locator('#tabs [data-tab="expense"]').click();
+  await expect(page.locator('#expenseCalendarWrap').locator('..').locator('h2')).toContainText('サブスクリプション');
+  await page.locator('#tabs [data-tab="budget"]').click();
+  await expect(page.locator('#budgetEditor h3').filter({hasText:'サブスクリプション'})).toHaveCount(1);
+  await expect(page.locator('#itemType option[value="special"]')).toHaveText('サブスクリプション');
+  await page.locator('#tabs [data-tab="dashboard"]').click();
+  await page.locator('#addTxBtn').click();
+  await expect(page.locator('#txType option[value="special"]')).toHaveText('サブスクリプション');
+  await page.locator('#txCancel').click();
+  const data=await page.evaluate(()=>({stored:JSON.parse(localStorage.getItem('kakeibo-v1')),categories:{special:catsFor('special'),variable:catsFor('variable')},transactions:state.transactions,specialBudget:getBudget().special,variableBudget:getBudget().variable,specialTotal:typeSum('special'),variableTotal:typeSum('variable')}));
+  expect(data.stored).toEqual(fixture);
+  expect(data.categories).toEqual(fixture.categories);
+  expect(data.transactions).toEqual(fixture.transactions);
+  expect(data.specialBudget).toEqual({既存項目:1200});
+  expect(data.variableBudget).toEqual({特別費:5000});
+  expect(data.specialTotal).toBe(1200);
+  expect(data.variableTotal).toBe(3456);
+});
 
 test('mobile expense history gap matches calendar gap', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -824,7 +864,7 @@ test('desktop expense daily and weekly totals turn red only above limits', async
   await expect(secondWeekTotal).not.toHaveClass(/expense-limit-over/);
 });
 
-test('PC and iPad expense calendar includes variable, self-investment, and special expenses only', async ({ page }) => {
+test('PC and iPad expense calendar includes variable, self-investment, and subscriptions only', async ({ page }) => {
   const date='2026-09-17';
   const transactions=[
     {id:'calendar-variable',date,type:'variable',category:'セブンイレブン',item:'variable',amount:100,amountExpression:'100',memo:''},
@@ -1706,7 +1746,7 @@ test('iPhone expense calendar aligns dates regardless of whether an expense amou
   }
 });
 
-test('iPhone expense calendar and summaries include self-investment and special expenses only', async ({page})=>{
+test('iPhone expense calendar and summaries include self-investment and subscriptions only', async ({page})=>{
   const date='2026-09-17';
   await page.setViewportSize({width:390,height:844});
   await openApp(page,{transactions:[
@@ -1726,7 +1766,7 @@ test('iPhone expense calendar and summaries include self-investment and special 
   await expect(page.locator('#expenseSummaryMonth')).toHaveText('¥600');
   await expect(page.locator('#expenseCategoryList [data-category-type="variable"]')).toContainText('変動費');
   await expect(page.locator('#expenseCategoryList [data-category-type="self"]')).toContainText('自己投資');
-  await expect(page.locator('#expenseCategoryList [data-category-type="special"]')).toContainText('特別費');
+  await expect(page.locator('#expenseCategoryList [data-category-type="special"]')).toContainText('サブスクリプション');
   await expect(page.locator('#expenseCategoryList [data-calendar-type="self"]',{hasText:'書籍'})).toContainText('¥200');
   await expect(page.locator('#expenseCategoryList [data-calendar-type="special"]',{hasText:'特別支出'})).toContainText('¥300');
 
