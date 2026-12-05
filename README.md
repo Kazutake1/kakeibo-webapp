@@ -1,4 +1,4 @@
-# 家計簿Webアプリ v2.6.80 Stable
+# 家計簿Webアプリ v2.6.81 Stable
 
 Excel家計簿をベースにした、iPhone・iPad・PC・Mac対応のレスポンシブPWAです。
 

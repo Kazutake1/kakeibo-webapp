@@ -21,8 +21,19 @@ function drawCharts(){
   let drawn=false;
   if(chartCanvasVisible('weeklyChart')){drawWeekly();drawn=true}
   if(chartCanvasVisible('donutChart')){drawDonut('donutChart','donutLegend',TYPES.filter(t=>t.key!=='income').map(t=>[t.label,effectiveTypeSum(t.key)]));drawn=true}
-  if(chartCanvasVisible('variableDonut')){drawDonut('variableDonut','variableLegend',catsFor('variable').map(c=>[c,sum(monthTx().filter(t=>t.type==='variable'&&t.category===c).map(t=>t.amount))]));drawn=true}
+  if(chartCanvasVisible('variableDonut')){drawDonut('variableDonut','variableLegend',variableDonutData());drawn=true}
   return drawn;
+}
+
+function variableDonutData(){
+  // Keep registered categories (including zeroes) in their configured order.
+  // Deleting a category keeps its transactions, which still count this month.
+  const totals=new Map(catsFor('variable').map(category=>[category,0]));
+  for(const entry of monthTx()){
+    if(entry.type!=='variable'||(!entry.amount&&!totals.has(entry.category)))continue;
+    totals.set(entry.category,(totals.get(entry.category)||0)+entry.amount);
+  }
+  return [...totals].map(([category,amount])=>[category||'（分類なし）',amount]);
 }
 
 function chartTheme(){const dark=document.body.classList.contains('dark-mode');return dark?{grid:'#2b4056',muted:'#9eb0c6',strong:'#cfe5fb',hole:'#17212c',empty:'#2a425c'}:{grid:'#dbe7f7',muted:'#64748b',strong:'#1e3a5f',hole:'#ffffff',empty:'#dbeafe'}}
