@@ -16,6 +16,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Build the GitHub Pages site
+        uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697
+        with:
+          source: .
+          destination: ./_site
+      - name: Verify deployment exclusions and unchanged app files
+        run: |
+          set -euo pipefail
+          for entry in docs scripts tests package.json package-lock.json playwright.config.js; do
+            test ! -e "_site/$entry"
+          done
+          for file in index.html ./app-*.js ./style-*.css sw.js manifest.json icon-192.png icon-512.png; do
+            cmp "$file" "_site/$file"
+          done
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'

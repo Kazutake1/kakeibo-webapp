@@ -14,6 +14,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - '_config.yml'
       - 'app-*.js'
       - 'tests/**'
       - 'playwright.config.js'
