@@ -84,6 +84,44 @@ test('zero-value categories remain visible in legends', async ({ page }) => {
   await expect(expenseRows.first()).toContainText('0%');
 });
 
+test('variable doughnut includes saved expenses whose category is no longer registered', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const date=currentDateKey();
+  await openApp(page,{transactions:[
+    {id:'active-variable',date,type:'variable',category:'セブンイレブン',amount:2500},
+    {id:'archived-variable',date,type:'variable',category:'旧カテゴリ',amount:6500},
+    {id:'archived-variable-2',date,type:'variable',category:'旧カテゴリ',amount:500},
+    {id:'uncategorized-variable',date,type:'variable',category:'',amount:500},
+    {id:'another-type',date,type:'self',category:'旧カテゴリ',amount:9000},
+    {id:'another-month',date:'2020-01-01',type:'variable',category:'別の月',amount:7000}
+  ]});
+  const legend=page.locator('#variableLegend');
+  const rows=legend.locator('.donut-legend-row');
+  await expect(rows).toHaveCount(12);
+  await expect(rows.first()).toContainText('セブンイレブン');
+  await expect(rows.nth(1)).toContainText('ローソン');
+  await expect(rows.nth(1).locator('.donut-value-percent')).toHaveText('0%');
+  for (const [name,percent,amount] of [
+    ['セブンイレブン','25%','¥2,500'],['旧カテゴリ','70%','¥7,000'],['（分類なし）','5%','¥500']
+  ]) {
+    const row=rows.filter({has:page.getByText(name,{exact:true})});
+    await expect(row.locator('.donut-value-percent')).toHaveText(percent);
+    await expect(row.locator('.donut-value-amount')).toHaveText(amount);
+  }
+  await expect(rows.filter({hasText:'別の月'})).toHaveCount(0);
+  await legend.getByRole('button',{name:'金額',exact:true}).click();
+  for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    await page.setViewportSize(viewport);
+    const canvas=page.locator('#variableDonut');
+    await expect(canvas).toBeVisible();
+    await expect.poll(()=>canvas.evaluate(c=>{
+      const r=c.getBoundingClientRect();
+      return Math.abs(r.width-r.height)<1&&c.width===Math.round(r.width*devicePixelRatio)&&c.height===Math.round(r.height*devicePixelRatio);
+    })).toBe(true);
+    await expect(rows.filter({hasText:'旧カテゴリ'}).locator('.donut-value-amount')).toHaveText('¥7,000');
+  }
+});
+
 test('mobile bottom navigation opens the main pages', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page);
