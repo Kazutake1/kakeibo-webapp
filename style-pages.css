@@ -412,3 +412,28 @@ body.dark-mode .donut-card .donut-legend-value{color:#b9c9dc}
   body.dark-mode #variableLegend .donut-legend-list{scrollbar-color:#526b87 transparent}
   body.dark-mode #variableLegend .donut-legend-list::-webkit-scrollbar-thumb{background:#526b87}
 }
+
+/* Mobile positive balance: keep a clear line between the amount and the status. */
+@media(max-width:700px){
+  .summary>.metric[data-summary-key="balance"]:has(.value.pos) .metric-heading{height:25px;min-height:25px;flex-basis:25px}
+  .summary>.metric[data-summary-key="balance"] .value.pos+.sub{margin-top:3px}
+}
+
+/* Keep full amounts readable even at narrow widths; grow only when a value wraps. */
+@media(max-width:700px){
+  .summary>.metric:nth-child(-n+4),.summary>.metric[data-summary-key="variable"]{
+    height:auto;
+    max-height:none;
+  }
+  .summary>.metric:nth-child(-n+4) .value,
+  .summary>.metric[data-summary-key="variable"] .value,
+  .summary>.metric[data-summary-key="variable"] .sub{
+    min-width:0;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  .summary>.metric[data-summary-key="variable"]{
+    grid-template-columns:minmax(0,1fr) fit-content(53%);
+    grid-template-rows:22px minmax(min-content,1fr) 8px;
+  }
+}
