@@ -89,7 +89,7 @@ function renderSummary(){
   const variableAtBudget=budgetVar>0&&variable>=budgetVar;
   const variablePct=variableAtBudget?variableRounded:Math.min(99,variableRounded);
   const variableWidth=Math.min(100,Math.max(0,variableRatio));
-  const variableLevel=variableAtBudget?'over':variablePct>=90?'danger':variablePct>=70?'warn':'normal';
+  const variableLevel=variableAtBudget?'over':variablePct>=90?'near-limit':variablePct>=70?'warn':'normal';
   const data=[
     ['income','収入',income,''],
     ['expense','支出',expense,''],

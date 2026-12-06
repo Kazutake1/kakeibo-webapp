@@ -367,11 +367,11 @@ body.dark-mode .mobile-full-note{color:var(--muted)}
   transition:width .2s ease;
 }
 .variable-budget-bar.warn span{background:#d99a32}
-.variable-budget-bar.danger span,.variable-budget-bar.over span{background:#dc2626}
+.variable-budget-bar.near-limit span,.variable-budget-bar.over span{background:#dc2626}
 body.dark-mode .variable-budget-bar{background:#26384c}
 body.dark-mode .variable-budget-bar span{background:#55a8ff}
 body.dark-mode .variable-budget-bar.warn span{background:#e2b56b}
-body.dark-mode .variable-budget-bar.danger span,body.dark-mode .variable-budget-bar.over span{background:#ff6b6b}
+body.dark-mode .variable-budget-bar.near-limit span,body.dark-mode .variable-budget-bar.over span{background:#ff6b6b}
 
 
 

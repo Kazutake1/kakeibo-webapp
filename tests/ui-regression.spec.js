@@ -1188,7 +1188,7 @@ test('mobile overview variable budget bar only reaches 100% when the budget is r
   const bar=card.locator('.variable-budget-bar');
   await expect(card.locator('.sub')).toHaveText('予算残り ¥1');
   await expect(bar).toHaveAttribute('aria-label','変動費の予算消化 99%');
-  await expect(bar).toHaveClass(/\bdanger\b/);
+  await expect(bar).toHaveClass(/\bnear-limit\b/);
   expect(await bar.locator('span').evaluate(el=>parseFloat(el.style.width))).toBeCloseTo(99.998,3);
   for(const [amount,remainder,percent] of [[50000,'¥0','100%'],[65000,'¥-15,000','130%']]){
     await page.evaluate(value=>{state.transactions[0].amount=value;renderSummary();},amount);
@@ -1199,6 +1199,65 @@ test('mobile overview variable budget bar only reaches 100% when the budget is r
   }
   await page.setViewportSize({width:1440,height:900});
   await expect(card).toBeHidden();
+});
+
+test('mobile overview keeps the red variable-budget bar inside its card', async ({ page }) => {
+  const date=currentDateKey();
+  await page.setViewportSize({width:390,height:844});
+  await openApp(page,{transactions:[{id:'budget-near-limit',date,type:'variable',category:'セブンイレブン',amount:47500}]});
+  const card=page.locator('[data-summary-key="variable"]');
+  for(const width of [320,390,430]){
+    await page.setViewportSize({width,height:844});
+    for(const [amount,remainder,percent] of [[47500,'¥2,500',95],[49999,'¥1',99],[50000,'¥0',100],[65000,'¥-15,000',130]]){
+      await page.evaluate(value=>{state.transactions[0].amount=value;renderSummary();},amount);
+      await expect(card.locator('.value')).toHaveText('¥'+amount.toLocaleString('ja-JP'));
+      await expect(card.locator('.sub')).toHaveText('予算残り '+remainder);
+      const bar=card.locator('.variable-budget-bar');
+      await expect(bar).toHaveAttribute('aria-label','変動費の予算消化 '+percent+'%');
+      const size=await bar.evaluate(el=>{
+        const track=el.getBoundingClientRect(),fill=el.firstElementChild.getBoundingClientRect();
+        const parent=el.closest('.metric').getBoundingClientRect(),value=el.closest('.metric').querySelector('.value').getBoundingClientRect();
+        return {height:track.height,fillHeight:fill.height,ratio:fill.width/track.width,
+          inside:track.bottom<=parent.bottom&&fill.bottom<=track.bottom&&value.bottom<=track.top,
+          color:getComputedStyle(el.firstElementChild).backgroundColor};
+      });
+      expect(size.height).toBe(8);
+      expect(size.fillHeight).toBe(8);
+      expect(size.inside).toBe(true);
+      expect(size.ratio).toBeCloseTo(Math.min(1,amount/50000),2);
+      expect(size.color).toBe('rgb(220, 38, 38)');
+    }
+  }
+});
+
+test('mobile overview keeps complete large amounts and separates the positive balance label', async ({ page }) => {
+  await page.setViewportSize({width:320,height:844});
+  const date=currentDateKey();
+  await openApp(page,{transactions:[
+    {id:'large-income',date,type:'income',category:'給与',amount:1000000000000},
+    {id:'large-variable',date,type:'variable',category:'セブンイレブン',amount:900000000001}
+  ]});
+  const metrics=page.locator('#summaryCards');
+  await expect(metrics.locator('[data-summary-key="income"] .value')).toHaveText('¥1,000,000,000,000');
+  await expect(metrics.locator('[data-summary-key="variable"] .value')).toHaveText('¥900,000,000,001');
+  const fit=()=>metrics.evaluate(root=>{
+    const text=el=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect();};
+    const overlap=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;
+    return [...root.querySelectorAll('.metric')].every(card=>{
+      const c=card.getBoundingClientRect(), v=text(card.querySelector('.value'));
+      const sub=card.querySelector('.sub'), bar=card.querySelector('.variable-budget-bar');
+      const inside=t=>t.left>=c.left-1&&t.right<=c.right+1&&t.top>=c.top-1&&t.bottom<=c.bottom+1;
+      return inside(v)&&(!sub||inside(text(sub))&&!overlap(v,text(sub)))&&(!bar||
+        inside(bar.getBoundingClientRect())&&!overlap(v,bar.getBoundingClientRect()));
+    });
+  });
+  expect(await fit()).toBe(true);
+  for(const width of [320,390,700]){
+    await page.setViewportSize({width,height:844});
+    await page.evaluate(()=>{state.transactions[0].amount=200000;state.transactions[1].amount=47500;renderSummary();});
+    await expect(metrics.locator('[data-summary-key="balance"] .sub')).toHaveText('黒字');
+    expect(await fit()).toBe(true);
+  }
 });
 
 test('reference visual theme applies on phone, tablet and PC', async ({ page }) => {
