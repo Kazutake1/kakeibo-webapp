@@ -83,9 +83,13 @@ function renderSummary(){
   const variable=typeSum('variable');
   const budgetVar=budgetTypeSum('variable');
   const balance=income-expense;
-  const variablePct=budgetVar>0?Math.round(variable/budgetVar*100):0;
-  const variableWidth=budgetVar>0?Math.min(100,Math.max(0,variable/budgetVar*100)):0;
-  const variableLevel=variablePct>=100?'over':variablePct>=90?'danger':variablePct>=70?'warn':'normal';
+  const variableRatio=budgetVar>0?variable/budgetVar*100:0;
+  const variableRounded=Math.round(variableRatio);
+  // A remaining balance must not be presented as having reached the budget.
+  const variableAtBudget=budgetVar>0&&variable>=budgetVar;
+  const variablePct=variableAtBudget?variableRounded:Math.min(99,variableRounded);
+  const variableWidth=Math.min(100,Math.max(0,variableRatio));
+  const variableLevel=variableAtBudget?'over':variablePct>=90?'danger':variablePct>=70?'warn':'normal';
   const data=[
     ['income','収入',income,''],
     ['expense','支出',expense,''],

@@ -1180,6 +1180,27 @@ test('overview keeps explanations removed and shows only total variable budget u
 });
 
 
+test('mobile overview variable budget bar only reaches 100% when the budget is reached',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const date=currentDateKey();
+  await openApp(page,{transactions:[{id:'budget-boundary',date,type:'variable',category:'セブンイレブン',amount:49999}]});
+  const card=page.locator('[data-summary-key="variable"]');
+  const bar=card.locator('.variable-budget-bar');
+  await expect(card.locator('.sub')).toHaveText('予算残り ¥1');
+  await expect(bar).toHaveAttribute('aria-label','変動費の予算消化 99%');
+  await expect(bar).toHaveClass(/\bdanger\b/);
+  expect(await bar.locator('span').evaluate(el=>parseFloat(el.style.width))).toBeCloseTo(99.998,3);
+  for(const [amount,remainder,percent] of [[50000,'¥0','100%'],[65000,'¥-15,000','130%']]){
+    await page.evaluate(value=>{state.transactions[0].amount=value;renderSummary();},amount);
+    await expect(card.locator('.sub')).toHaveText('予算残り '+remainder);
+    await expect(bar).toHaveClass(/\bover\b/);
+    await expect(bar).toHaveAttribute('aria-label','変動費の予算消化 '+percent);
+    expect(await bar.locator('span').evaluate(el=>el.style.width)).toBe('100%');
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await expect(card).toBeHidden();
+});
+
 test('reference visual theme applies on phone, tablet and PC', async ({ page }) => {
   for (const width of [390, 820, 1440]) {
     await page.setViewportSize({width,height:900});
