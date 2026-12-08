@@ -169,6 +169,7 @@ test('backup export and JSON restore preserve all historical data and exclude au
   page.on('dialog',dialog=>dialog.accept());
   await page.evaluate(()=>{state.transactions=[]});
   await page.locator('#importInput').setInputFiles({name:'synthetic-backup.json',mimeType:'application/json',buffer:Buffer.from(backup)});
+  await page.locator('#backupRestoreApply').click();
   await expect.poll(()=>page.evaluate(()=>state.transactions)).toEqual(snapshot.transactions);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kakeibo-v1')))).toEqual(snapshot);
   expect(await page.evaluate(()=>!!readStoredSyncSession())).toBe(true);
@@ -178,10 +179,12 @@ test('invalid backup and failed storage restore leave the previous data intact',
   await open(page,baseline);page.on('dialog',dialog=>dialog.accept());
   const before=await page.evaluate(()=>deepCopy(state));
   await page.locator('#importInput').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{broken')});
+  await expect(page.locator('#backupRestoreDialog')).toBeHidden();
   await expect.poll(()=>page.evaluate(()=>importInput.value)).toBe('');
   expect(await page.evaluate(()=>state)).toEqual(before);
   await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='kakeibo-v1')throw Error('synthetic quota');return original.call(this,key,value)}});
   await page.locator('#importInput').setInputFiles({name:'valid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({transactions:[],budgets:{},categories:{}}))});
+  await page.locator('#backupRestoreApply').click();
   await expect.poll(()=>page.evaluate(()=>importInput.value)).toBe('');
   expect(await page.evaluate(()=>state)).toEqual(before);
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('kakeibo-v1')))).toEqual(baseline);

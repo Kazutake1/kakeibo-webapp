@@ -801,8 +801,77 @@ function shiftVisibleMonth(delta){
 }
 prevMonth.onclick=()=>shiftVisibleMonth(-1);nextMonth.onclick=()=>shiftVisibleMonth(1);todayBtn.onclick=()=>{if(mobileDailyPanelActive())setMobileDailyDate(new Date());else{current=new Date();current.setDate(1);render()}};
 addTxBtn.onclick=()=>openTx();addBudgetBtn.onclick=()=>openBudget();txCancel.onclick=()=>txDialog.close();txType.onchange=updateCats;txAmount.addEventListener('input',updateAmountPreview);budgetCancel.onclick=()=>budgetDialog.close();budgetSave.onclick=saveBudget;itemType.onchange=renderItemList;addItemBtn.onclick=addItem;newItemName.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addItem()}});
-exportBtn.onclick=()=>{let blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='kakeibo-backup-'+ym()+'.json';a.click();URL.revokeObjectURL(a.href)};
-importInput.onchange=async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>10*1024*1024)throw 0;let d=JSON.parse(await f.text());if(!d||typeof d!=='object'||!Array.isArray(d.transactions)||!d.budgets||typeof d.budgets!=='object')throw 0;const before=state;state=normalizeState(d);if(saveState()){render();alert('読み込みました')}else state=before}catch{alert('読み込めないファイルです')}finally{e.target.value=''}};
+function exportBackup(){
+  const now=new Date(),two=value=>String(value).padStart(2,'0');
+  const date=`${two(now.getFullYear()%100)}-${two(now.getMonth()+1)}-${two(now.getDate())}`;
+  const time=`${two(now.getHours())}${two(now.getMinutes())}`;
+  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=`家計簿_${date}_${time}.json`;a.click();URL.revokeObjectURL(a.href);
+}
+exportBtn.onclick=exportBackup;
+const backupRestoreDialog=document.getElementById('backupRestoreDialog');
+const backupRestoreCancel=document.getElementById('backupRestoreCancel');
+let pendingBackupRestore=null;
+let backupReadRequest=0;
+function summarizeBackupTransactions(data){
+  const rows=data.transactions;
+  let latest='';
+  for(const row of rows)if(row.date>latest)latest=row.date;
+  return rows.length.toLocaleString('ja-JP')+'件 ／ 最新：'+(latest||'取引なし');
+}
+function closeBackupRestore(){
+  pendingBackupRestore=null;
+  backupRestoreDialog.close();
+}
+backupRestoreDialog.addEventListener('cancel',()=>{pendingBackupRestore=null});
+backupRestoreDialog.addEventListener('close',()=>{
+  if(!backupRestoreDialog.open){
+    pendingBackupRestore=null;
+    document.getElementById('backupRestoreFilename').textContent='';
+    document.getElementById('backupRestoreCurrent').textContent='';
+    document.getElementById('backupRestoreIncoming').textContent='';
+  }
+});
+backupRestoreCancel.onclick=closeBackupRestore;
+document.getElementById('backupRestoreExport').onclick=()=>exportBackup();
+document.getElementById('backupRestoreApply').onclick=()=>{
+  const pending=pendingBackupRestore;
+  if(!pending||!backupRestoreDialog.open)return;
+  closeBackupRestore();
+  if(state!==pending.current||savedStateSnapshot!==pending.savedSnapshot||syncSessionGeneration!==pending.sessionGeneration){
+    alert('確認中に家計簿またはログイン状態が変わりました。もう一度ファイルを選び直してください。');
+    return;
+  }
+  const before=state;
+  state=pending.incoming;
+  if(!saveState()){state=before;return}
+  render();
+  alert('読み込みました');
+};
+importInput.onchange=async e=>{
+  const input=e.target;
+  const file=input.files[0];
+  input.value='';
+  if(!file||backupRestoreDialog.open)return;
+  const request=++backupReadRequest;
+  try{
+    if(file.size>10*1024*1024)throw new Error('Oversized backup');
+    const data=JSON.parse(await file.text());
+    if(request!==backupReadRequest)return;
+    if(!data||typeof data!=='object'||!Array.isArray(data.transactions)||!data.budgets||typeof data.budgets!=='object')throw new Error('Invalid backup');
+    const incoming=normalizeState(data);
+    document.getElementById('backupRestoreFilename').textContent=file.name;
+    document.getElementById('backupRestoreCurrent').textContent=summarizeBackupTransactions(state);
+    document.getElementById('backupRestoreIncoming').textContent=summarizeBackupTransactions(incoming);
+    pendingBackupRestore={incoming,current:state,savedSnapshot:savedStateSnapshot,sessionGeneration:syncSessionGeneration};
+    backupRestoreDialog.showModal();
+    backupRestoreCancel.focus();
+  }catch{
+    if(request!==backupReadRequest)return;
+    pendingBackupRestore=null;
+    alert('読み込めないファイルです');
+  }
+};
 resetBtn.onclick=()=>{if(confirm('すべての家計簿データを初期化しますか？')){const before=state;state=normalizeState({});if(saveState())render();else state=before}};
 window.addEventListener('resize',()=>scheduleChartDraw(140));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
