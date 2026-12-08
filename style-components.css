@@ -375,3 +375,12 @@ body.dark-mode .variable-budget-bar.near-limit span,body.dark-mode .variable-bud
 
 
 
+
+/* Backup restore is opt-in: compare both snapshots before replacing. */
+.backup-restore-dialog{width:min(92vw,500px);max-height:90dvh;overflow:auto}
+.backup-restore-dialog p{line-height:1.6;margin:0 0 12px}
+.backup-restore-file{overflow-wrap:anywhere;color:var(--muted)}
+.backup-restore-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.backup-restore-comparison>div{display:grid;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px}
+.backup-restore-comparison span{font-size:.86rem;overflow-wrap:anywhere}
+.backup-restore-actions{flex-wrap:wrap;gap:8px;margin-top:14px}
