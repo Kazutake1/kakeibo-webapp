@@ -1,6 +1,6 @@
 const CACHE_PREFIX='kakeibo-';
-const CACHE_NAME='kakeibo-v2.6.83-stable';
-const APP_SHELL=['./','./index.html','./style-base.css?v=2.6.83','./style-components.css?v=2.6.83','./style-theme.css?v=2.6.83','./style-pages.css?v=2.6.83','./app-data.js?v=2.6.83','./app-sync.js?v=2.6.83','./app-charts.js?v=2.6.83','./app-items.js?v=2.6.83','./app-daily.js?v=2.6.83','./app-ui.js?v=2.6.83','./manifest.json','./icon-192.png','./icon-512.png'];
+const CACHE_NAME='kakeibo-v2.6.84-stable';
+const APP_SHELL=['./','./index.html','./style-base.css?v=2.6.84','./style-components.css?v=2.6.84','./style-theme.css?v=2.6.84','./style-pages.css?v=2.6.84','./app-data.js?v=2.6.84','./app-sync.js?v=2.6.84','./app-charts.js?v=2.6.84','./app-items.js?v=2.6.84','./app-daily.js?v=2.6.84','./app-ui.js?v=2.6.84','./manifest.json','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(APP_SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(CACHE_PREFIX)&&k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',event=>{

@@ -186,18 +186,57 @@ function localSnapshotIsCurrent(){
   setSyncStatus('err','同期を保留しました','別のタブでデータが更新されました。このタブを再読み込みしてください');
   return false
 }
+// A browser ledger is deliberately not switched or relabelled on login/logout.
+// Keep another account's records untouched; a separate browser profile has its own ledger.
+function warnDifferentDeviceLedger(){
+  setSyncStatus('err','同期を保留しました',deviceLedgerOwner===false
+    ?'この端末の家計簿を確認できないため、同期を停止しました。バックアップや端末の状態を確認してください'
+    :'別のアカウントの家計簿がこのブラウザにあります。元のアカウントを使うか、別のブラウザでログインしてください')
+}
+function canUseDeviceLedger(identity,requireOwned=false){
+  if(!isCurrentSyncIdentity(identity)||!localSnapshotIsCurrent())return false;
+  if(deviceLedgerOwner===identity.userId)return true;
+  if(deviceLedgerOwner===null&&!requireOwned)return true;
+  if(deviceLedgerOwner===null)setSyncStatus('err','同期を保留しました','この端末の家計簿を送るには、設定の「今すぐ同期」から確認してください');
+  else warnDifferentDeviceLedger();
+  return false
+}
+function bindDeviceLedger(identity){
+  if(!canUseDeviceLedger(identity))return false;
+  if(deviceLedgerOwner===identity.userId)return true;
+  const saved=savedStateSnapshot===null?state:JSON.parse(savedStateSnapshot);
+  if(!saved||typeof saved!=='object'||Array.isArray(saved))throw new Error('invalid local ledger');
+  const serialized=serializeDeviceLedger(saved,identity.userId);
+  localStorage.setItem('kakeibo-v1',serialized);
+  savedStateSnapshot=serialized;deviceLedgerOwner=identity.userId;
+  return true
+}
+async function syncWithoutCloudRow(identity){
+  if(!canUseDeviceLedger(identity))return false;
+  if(deviceLedgerOwner===null&&hasMeaningfulLocalData()){
+    const target=syncUser.email||'現在ログインしているアカウント';
+    if(!window.confirm('この端末にある家計簿を「'+target+'」のクラウドへ送ります。ご自身のデータとアカウントであることを確認してください。中止すると送信されません。')){
+      setSyncStatus('','同期を中止しました','端末のデータは変更されていません');
+      return false
+    }
+  }
+  if(!bindDeviceLedger(identity))return false;
+  syncCloudVersion=0;return uploadCloudState()
+}
 function rememberCloudRow(row){const version=cloudVersion(row);if(version!==null)syncCloudVersion=version;return version}
 async function fetchCloudState(){
   const r=await supabaseFetch(`/rest/v1/kakeibo_user_state?select=state,updated_at,sync_version&user_id=eq.${encodeURIComponent(syncUser.id)}&limit=1`,{method:'GET',headers:{Accept:'application/json'}});
   if(!r.ok)throw new Error(`cloud read ${r.status}`);const rows=await r.json();return rows[0]||null
 }
 async function insertCloudState(snapshot){
+  if(!canUseDeviceLedger(captureSyncIdentity(),true))throw new Error('device ledger is not bound');
   const r=await supabaseFetch('/rest/v1/kakeibo_user_state',{method:'POST',headers:{Prefer:'return=representation',Accept:'application/json'},body:JSON.stringify({user_id:syncUser.id,state:snapshot,sync_version:1})});
   if(r.status===409)return null;
   if(!r.ok)throw new Error(`cloud insert ${r.status}`);
   const rows=await r.json();return rows[0]||null
 }
 async function updateCloudState(snapshot,expectedVersion){
+  if(!canUseDeviceLedger(captureSyncIdentity(),true))throw new Error('device ledger is not bound');
   const nextVersion=expectedVersion+1;
   const path=`/rest/v1/kakeibo_user_state?user_id=eq.${encodeURIComponent(syncUser.id)}&sync_version=eq.${expectedVersion}`;
   const r=await supabaseFetch(path,{method:'PATCH',headers:{Prefer:'return=representation',Accept:'application/json'},body:JSON.stringify({state:snapshot,sync_version:nextVersion})});
@@ -212,7 +251,7 @@ async function resolveCloudConflict(latest){
   if(!isCurrentSyncIdentity(identity))return false;
   syncPending=false;
   if(choice==='cloud'){
-    await applyCloudState(latest);setSyncStatus('ok','同期済み','別の端末の最新データを読み込みました');return true
+    if(!await applyCloudState(latest))return false;setSyncStatus('ok','同期済み','別の端末の最新データを読み込みました');return true
   }
   if(choice==='local'){
     if(!localSnapshotIsCurrent())return false;
@@ -224,8 +263,7 @@ async function resolveCloudConflict(latest){
   syncCloudVersion=undefined;setSyncStatus('','同期を中止しました','端末とクラウドのデータは変更されていません');return false
 }
 async function uploadCloudState(){
-  if(!syncUser)return false;
-  if(!localSnapshotIsCurrent())return false;
+  if(!canUseDeviceLedger(captureSyncIdentity(),true))return false;
   if(syncBusy){syncPending=true;return false}
   const identity=captureSyncIdentity();
   syncBusy=true;setSyncStatus('busy','同期中','クラウドへ保存しています…');
@@ -252,11 +290,12 @@ async function uploadCloudState(){
     if(syncPending){syncPending=false;scheduleCloudSync()}
   }
 }
-function scheduleCloudSync(){if(!syncUser)return;clearTimeout(syncSaveTimer);syncSaveTimer=setTimeout(()=>uploadCloudState(),700)}
+function scheduleCloudSync(){if(!syncUser||deviceLedgerOwner!==syncUser.id)return;clearTimeout(syncSaveTimer);syncSaveTimer=setTimeout(()=>uploadCloudState(),700)}
 async function applyCloudState(row){
-  if(!row?.state)return false;suppressCloudSync=true;
+  const identity=captureSyncIdentity();
+  if(!row?.state||!canUseDeviceLedger(identity))return false;suppressCloudSync=true;
   const previousState=state,previousVersion=syncCloudVersion;
-  try{state=normalizeState(row.state);const serialized=JSON.stringify(state);localStorage.setItem('kakeibo-v1',serialized);savedStateSnapshot=serialized;rememberCloudRow(row);render();return true}
+  try{state=normalizeState(row.state);const serialized=serializeDeviceLedger(state,identity.userId);localStorage.setItem('kakeibo-v1',serialized);savedStateSnapshot=serialized;deviceLedgerOwner=identity.userId;rememberCloudRow(row);render();return true}
   catch(e){state=previousState;syncCloudVersion=previousVersion;throw e}
   finally{suppressCloudSync=false}
 }
@@ -281,24 +320,25 @@ function chooseSyncSource(message='この端末とクラウドの両方に家計
   })
 }
 async function initialCloudSync(){
-  if(!syncUser)return;setSyncStatus('busy','同期中','クラウドデータを確認しています…');
   const identity=captureSyncIdentity();
+  if(!canUseDeviceLedger(identity))return;
+  setSyncStatus('busy','同期中','クラウドデータを確認しています…');
   try{
     const cloud=await fetchCloudState();
     if(!isCurrentSyncIdentity(identity))return;
-    if(!cloud){syncCloudVersion=0;await uploadCloudState();return}
+    if(!cloud){await syncWithoutCloudRow(identity);return}
     if(cloudVersion(cloud)===null)throw new Error('cloud version missing');
     if(hasMeaningfulLocalData()){
       const choice=await chooseSyncSource('この端末とクラウドの両方に家計簿データがあります。残したいデータを選んでください。');
       if(!isCurrentSyncIdentity(identity))return;
       if(choice==='cloud'){
-        await applyCloudState(cloud);setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')
+        if(await applyCloudState(cloud))setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')
       }else if(choice==='local'){
-        rememberCloudRow(cloud);await uploadCloudState()
+        if(bindDeviceLedger(identity)){rememberCloudRow(cloud);await uploadCloudState()}
       }else{
         syncCloudVersion=undefined;setSyncStatus('','同期を中止しました','データは変更されていません')
       }
-    }else{await applyCloudState(cloud);setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')}
+    }else{if(await applyCloudState(cloud))setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')}
   }catch(e){if(!isCurrentSyncIdentity(identity))return;console.error(e);setSyncStatus('err','同期エラー','クラウドデータを取得できませんでした')}
 }
 async function signInCloud(){
@@ -310,6 +350,7 @@ async function signInCloud(){
     const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`,{method:'POST',headers:syncHeaders(false),body:JSON.stringify({email,password})});
     const data=await r.json();if(!r.ok)throw new Error(data?.msg||data?.error_description||'ログインできませんでした');
     if(generation!==syncSessionGeneration)return;
+    if(data.user?.id&&deviceLedgerOwner!==null&&deviceLedgerOwner!==data.user.id){warnDifferentDeviceLedger();return}
     syncSession=normalizeSyncSession(data);syncUser=data.user||null;
     if(!persistSyncSession()){syncSession=null;syncUser=null;throw new Error('ログイン情報をこの端末に保存できませんでした')}
     scheduleSyncRefresh();const user=await fetchSyncUser();if(generation!==syncSessionGeneration)return;if(!user)throw new Error('ユーザー情報を取得できませんでした');
@@ -319,6 +360,7 @@ async function signInCloud(){
 async function signUpCloud(){
   const email=syncEmail.value.trim(),password=syncPassword.value;if(!email||!password){alert('メールアドレスとパスワードを入力してください');return}
   if(password.length<8){alert('パスワードは8文字以上にしてください');return}
+  if(deviceLedgerOwner!==null){warnDifferentDeviceLedger();return}
   const generation=++syncSessionGeneration;
   setSyncStatus('busy','登録中','アカウントを作成しています…');
   try{
@@ -338,15 +380,16 @@ async function signOutCloud(){
 async function manualCloudSync(){
   if(!syncUser){alert('先にログインしてください');return}
   const identity=captureSyncIdentity();
+  if(!canUseDeviceLedger(identity))return;
   try{
-    const cloud=await fetchCloudState();if(!isCurrentSyncIdentity(identity))return;if(!cloud){syncCloudVersion=0;await uploadCloudState();return}
+    const cloud=await fetchCloudState();if(!isCurrentSyncIdentity(identity))return;if(!cloud){await syncWithoutCloudRow(identity);return}
     if(cloudVersion(cloud)===null)throw new Error('cloud version missing');
     const choice=await chooseSyncSource('どちらのデータを最新データとして使用するか選んでください。');
     if(!isCurrentSyncIdentity(identity))return;
     if(choice==='cloud'){
-      await applyCloudState(cloud);setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')
+      if(await applyCloudState(cloud))setSyncStatus('ok','同期済み','クラウドのデータを読み込みました')
     }else if(choice==='local'){
-      rememberCloudRow(cloud);await uploadCloudState()
+      if(bindDeviceLedger(identity)){rememberCloudRow(cloud);await uploadCloudState()}
     }else{
       setSyncStatus('','同期を中止しました','データは変更されていません')
     }

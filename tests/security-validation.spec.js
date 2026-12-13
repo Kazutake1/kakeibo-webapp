@@ -276,12 +276,13 @@ test('manual sync keeps both sides intact when cancelled and preserves legacy pa
 
 test('cloud restore failure rolls back memory and retains local history',async({page})=>{
   await open(page,baseline);
-  const result=await page.evaluate(async()=>{
+  const result=await page.evaluate(async session=>{
+    syncSession=session;syncUser=session.user;
     const before=JSON.stringify(state),stored=localStorage.getItem('kakeibo-v1');syncCloudVersion=3;
     const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='kakeibo-v1')throw Error('synthetic quota');return original.call(this,key,value)};
     let failed=false;try{await applyCloudState({state:{transactions:[],budgets:{},categories:{}},sync_version:5})}catch{failed=true}
     return {failed,memorySame:JSON.stringify(state)===before,storedSame:localStorage.getItem('kakeibo-v1')===stored,version:syncCloudVersion};
-  });
+  },fakeSession());
   expect(result).toEqual({failed:true,memorySame:true,storedSame:true,version:3});
 });
 
@@ -463,6 +464,7 @@ for(const operation of ['initial-read','upload']){
     await open(page,baseline);
     const result=await page.evaluate(async({session,operation})=>{
       syncSession=session;syncUser=session.user;persistSyncSession();syncCloudVersion=undefined;
+      if(operation==='upload')bindDeviceLedger(captureSyncIdentity());
       let release,writes=0;fetchCloudState=()=>new Promise(resolve=>release=resolve);
       insertCloudState=async()=>{writes++;return {sync_version:1}};
       chooseSyncSource=async()=> 'cloud';
@@ -482,6 +484,7 @@ test('a pending upload is cancelled at an account boundary without replacing loc
   await open(page,baseline);
   const result=await page.evaluate(async session=>{
     syncSession=session;syncUser=session.user;persistSyncSession();syncCloudVersion=undefined;
+    bindDeviceLedger(captureSyncIdentity());
     const before=JSON.stringify(state);let release,writes=0;fetchCloudState=()=>new Promise(r=>release=r);insertCloudState=async()=>{writes++;return {sync_version:1}};
     const pending=uploadCloudState();const next={...session,user:{id:'synthetic-next',email:'next@example.test'}};
     const serialized=JSON.stringify(next);localStorage.setItem(SYNC_SESSION_KEY,serialized);

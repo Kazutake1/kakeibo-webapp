@@ -775,6 +775,7 @@ test('cloud sync detects a newer version before overwriting it', async ({ page }
   await openApp(page);
   const result=await page.evaluate(async()=>{
     syncUser={id:'sync-version-user',email:'sync@example.com'};
+    bindDeviceLedger(captureSyncIdentity());
     syncCloudVersion=4;
     syncBusy=false;
     syncPending=false;
@@ -836,7 +837,7 @@ test('existing signed-in session can use sync choice dialog during startup', asy
     document.getElementById('syncUseCloudBtn').onclick=null;
     document.getElementById('syncUseLocalBtn').onclick=null;
     state.transactions=[{id:'local-startup',date,type:'variable',category:'セブンイレブン',item:'local',amount:100,amountExpression:'100',memo:''}];
-    localStorage.setItem('kakeibo-v1',JSON.stringify(state));
+    saveState();
     localStorage.setItem('kakeibo-sync-session-v1',JSON.stringify({access_token:'test-access',refresh_token:'test-refresh'}));
     fetchSyncUser=async()=>{
       syncUser={id:'startup-sync-user',email:'test@example.com'};

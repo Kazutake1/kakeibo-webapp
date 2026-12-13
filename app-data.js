@@ -20,12 +20,25 @@ function initialBudgetSource(){return deepCopy(LEGACY_DEFAULT_BUDGET)}
 function isLegacyBudgetValue(type,category,value){return finiteMoney(value)===legacyBudgetValue(type,category)}
 let current = new Date(); current.setDate(1);
 let savedStateSnapshot;
+// Keep ownership with the exact browser snapshot, never in exports or sync payloads.
+let deviceLedgerOwner=null;
 let state = loadState();
 function newId(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
 function cleanText(v,max=200){return String(v??'').replace(/[\u0000-\u001F\u007F]/g,' ').trim().slice(0,max)}
 function validDateString(v){const s=String(v||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split('-').map(Number),dt=new Date(y,m-1,d);return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d}
 function finiteMoney(v){const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=1e12?Math.round(n):0}
-function loadState(){try{savedStateSnapshot=localStorage.getItem('kakeibo-v1');const d=JSON.parse(savedStateSnapshot)||{};return normalizeState(d)}catch{return normalizeState({})}}
+function loadState(){
+  try{
+    savedStateSnapshot=localStorage.getItem('kakeibo-v1');
+    if(savedStateSnapshot===null)return normalizeState({});
+    const data=JSON.parse(savedStateSnapshot);
+    if(!data||typeof data!=='object'||Array.isArray(data))throw new Error('invalid local ledger');
+    if(Object.hasOwn(data,'_syncOwner')){
+      deviceLedgerOwner=typeof data._syncOwner==='string'&&data._syncOwner?data._syncOwner:false;
+    }
+    return normalizeState(data)
+  }catch{deviceLedgerOwner=false;return normalizeState({})}
+}
 function normalizeState(input){
   const d=input&&typeof input==='object'?input:{};
   const categories={};
@@ -49,13 +62,16 @@ function normalizeState(input){
   return {transactions,budgets,categories};
 }
 function catsFor(type){return state.categories?.[type]||[]}
+function serializeDeviceLedger(data,owner=deviceLedgerOwner){
+  return JSON.stringify(owner===null?data:{...data,_syncOwner:owner});
+}
 function saveState(){
   try{
     if(localStorage.getItem('kakeibo-v1')!==savedStateSnapshot){
       alert('別のタブで家計簿データが更新されました。上書きを防ぐため、このタブを再読み込みしてください。');
       return false
     }
-    const serialized=JSON.stringify(state);
+    const serialized=serializeDeviceLedger(state);
     localStorage.setItem('kakeibo-v1',serialized);
     savedStateSnapshot=serialized;
     if(!suppressCloudSync)scheduleCloudSync();
