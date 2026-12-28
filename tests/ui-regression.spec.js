@@ -13,6 +13,18 @@ async function openApp(page, { theme = 'light', transactions = [] } = {}) {
   await expect(page.locator('#summaryCards .metric')).toHaveCount(5);
 }
 
+// Exercise the deployed policy across all existing UI regression scenarios.
+test.beforeEach(async({page})=>{
+  await page.addInitScript(()=>{
+    window.__unexpectedCspViolations=[];
+    document.addEventListener('securitypolicyviolation',event=>window.__unexpectedCspViolations.push(event.effectiveDirective));
+  });
+});
+test.afterEach(async({page})=>{
+  if(page.isClosed())return;
+  expect(await page.evaluate(()=>window.__unexpectedCspViolations||[])).toEqual([]);
+});
+
 function currentDateKey() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -431,7 +443,7 @@ test('iPad: calendar entry dialog does not auto-focus date input', async ({ page
   await page.setViewportSize({ width: 1024, height: 768 });
   await openApp(page);
   await page.locator('#tabs [data-tab="expense"]').click();
-  const cell = page.locator('#expenseCalendarWrap .cal-cell[onclick*="quickAddType"]').first();
+  const cell = page.locator('#expenseCalendarWrap .cal-cell[data-ui-action="calendar-entry"]').first();
   await cell.click();
   await expect(page.locator('#txDialog')).toBeVisible();
   const activeId = await page.evaluate(() => document.activeElement?.id || '');
@@ -452,7 +464,7 @@ test('iPad: transaction date cannot be automatic dialog focus target', async ({ 
   });
   await openApp(page);
   await page.locator('#tabs [data-tab="expense"]').click();
-  const cell = page.locator('#expenseCalendarWrap .cal-cell[onclick*="quickAddType"]').first();
+  const cell = page.locator('#expenseCalendarWrap .cal-cell[data-ui-action="calendar-entry"]').first();
   await cell.click();
   await expect(page.locator('#txDialog')).toBeVisible();
   const date = page.locator('#txDate');
@@ -987,8 +999,8 @@ test('PC and iPad expense calendar includes variable and self-investment, not bu
     await expect(page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]', {hasText:'¥200'})).toHaveCount(1);
     await expect(page.locator('#expenseCalendarWrap .expense-week-total-row', {hasText:'¥300'})).toHaveCount(1);
 
-    const learningRow=page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]',{hasText:'学習'}).filter({has:page.locator('td[onclick*="2026-09-17"]')});
-    await learningRow.locator('td[onclick*="2026-09-17"]').click();
+    const learningRow=page.locator('#expenseCalendarWrap tr[data-calendar-type="self"]',{hasText:'学習'}).filter({has:page.locator('td[data-ui-date="2026-09-17"]')});
+    await learningRow.locator('td[data-ui-date="2026-09-17"]').click();
     await expect(page.locator('#txDialog')).toBeVisible();
     await expect(page.locator('#txType')).toHaveValue('self');
     await expect(page.locator('#txCategory')).toHaveValue('学習');
@@ -1964,4 +1976,53 @@ test('diagonal vertical gesture does not change the daily date',async({page})=>{
     element.dispatchEvent(end)
   });
   await expect(page.locator('#mobileExpense .daily-native-date')).toHaveValue(date);
+});
+
+
+test('published CSP allows the versioned PWA app shell to work offline',async({page})=>{
+  // WebKit's setOffline(true) rejects even literal service-worker responses
+  // (Playwright #42775). Stop a real isolated HTTP origin instead, for both engines.
+  const http=require('node:http');
+  const appRoot=path.resolve(__dirname,'..');
+  const mime={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.json':'application/json','.png':'image/png'};
+  const allowed=new Set(['index.html','sw.js','manifest.json','icon-192.png','icon-512.png','style-base.css','style-components.css','style-theme.css','style-pages.css','app-data.js','app-sync.js','app-charts.js','app-items.js','app-daily.js','app-ui.js']);
+  const server=http.createServer((req,res)=>{
+    const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+    const file=pathname==='/'?'index.html':pathname.slice(1);
+    if(req.method!=='GET'||!allowed.has(file)){res.writeHead(404);res.end();return;}
+    res.writeHead(200,{'Content-Type':mime[path.extname(file)],'Cache-Control':'no-store'});
+    res.end(fs.readFileSync(path.join(appRoot,file)));
+  });
+  const stop=async()=>{
+    if(!server.listening)return;
+    const closed=new Promise((resolve,reject)=>server.close(err=>err?reject(err):resolve()));
+    server.closeAllConnections();
+    await closed;
+  };
+  try{
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+    const origin='http://127.0.0.1:'+server.address().port;
+    await page.goto(origin+'/');
+    await expect(page.locator('#summaryCards .metric')).toHaveCount(5);
+    await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller)),{timeout:15000}).toBe(true);
+    expect(await page.evaluate(async version=>{
+      const cache=await caches.open('kakeibo-v'+version+'-stable');
+      const response=await cache.match('./index.html');
+      return Boolean(response&&/Content-Security-Policy/.test(await response.text()));
+    },APP_VERSION)).toBe(true);
+    await stop();
+    // Verify the origin really is unavailable, independent of browser caching.
+    await expect(new Promise((resolve,reject)=>{
+      const req=http.get(origin+'/?probe=offline',{agent:false},res=>{res.resume();resolve(res.statusCode);});
+      req.once('error',reject);
+    })).rejects.toMatchObject({code:'ECONNREFUSED'});
+    // Uncached navigation URL; only the real registered SW can serve the shell.
+    await page.goto(origin+'/?offline=1');
+    expect(await page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
+    await expect(page.locator('#summaryCards .metric')).toHaveCount(5);
+    await page.locator('#tabs [data-tab="expense"]').click();
+    await expect(page.locator('#expenseHistoryFilters button')).not.toHaveCount(0);
+    await page.locator('#expenseHistoryFilters button').nth(1).click();
+    await expect(page.locator('#expenseHistoryFilters button.active')).toHaveText('すべて');
+  }finally{await stop();}
 });
