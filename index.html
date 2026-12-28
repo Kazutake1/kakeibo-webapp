@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://blyyxmhehubufqzyqapq.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#090a0c" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,10 +12,10 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <title>家計簿アプリ</title>
-    <link rel="stylesheet" href="style-base.css?v=2.6.84" />
-    <link rel="stylesheet" href="style-components.css?v=2.6.84" />
-    <link rel="stylesheet" href="style-theme.css?v=2.6.84" />
-    <link rel="stylesheet" href="style-pages.css?v=2.6.84" />
+    <link rel="stylesheet" href="style-base.css?v=2.6.85" />
+    <link rel="stylesheet" href="style-components.css?v=2.6.85" />
+    <link rel="stylesheet" href="style-theme.css?v=2.6.85" />
+    <link rel="stylesheet" href="style-pages.css?v=2.6.85" />
 </head>
 <body>
 <div class="app">
@@ -209,7 +210,7 @@
           </div>
         </div></div>
         <div class="card"><h2>データ管理</h2><div class="card-body"><p class="hint">データは端末内にも保存され、ログイン中はSupabaseへ自動同期します。実データはGitHubへ送信されません。万一に備えてJSONバックアップも定期的に保存してください。</p><div class="toolbar"><button class="secondary" id="exportBtn">JSONを書き出す</button><label class="secondary" style="cursor:pointer">JSONを読み込む<input id="importInput" type="file" accept="application/json" hidden></label><button class="danger" id="resetBtn">データ初期化</button></div></div></div>
-        <div class="card"><h2>このアプリについて</h2><div class="card-body"><p class="hint">Excel家計簿の構成をベースに、収入・税金・貯蓄・自己投資・固定費・サブスクリプション・変動費を月単位で管理できます。iPhone/iPadでは「ホーム画面に追加」でPWAとして利用できます。</p><span class="pill">PWA対応</span> <span class="pill">オフライン対応</span> <span class="pill">レスポンシブ</span> <span class="pill">v2.6.84 Stable</span></div></div>
+        <div class="card"><h2>このアプリについて</h2><div class="card-body"><p class="hint">Excel家計簿の構成をベースに、収入・税金・貯蓄・自己投資・固定費・サブスクリプション・変動費を月単位で管理できます。iPhone/iPadでは「ホーム画面に追加」でPWAとして利用できます。</p><span class="pill">PWA対応</span> <span class="pill">オフライン対応</span> <span class="pill">レスポンシブ</span> <span class="pill">v2.6.85 Stable</span></div></div>
       </div>
     </section>
   </main>
@@ -305,11 +306,11 @@
 
 <dialog id="budgetDialog"><div class="dialog-head">予算を編集</div><div class="dialog-body"><div id="budgetDialogBody"></div><div class="dialog-actions"><button class="secondary" id="budgetCancel">キャンセル</button><button class="primary" id="budgetSave">保存</button></div></div></dialog>
 
-<script src="app-data.js?v=2.6.84"></script>
-<script src="app-sync.js?v=2.6.84"></script>
-<script src="app-charts.js?v=2.6.84"></script>
-<script src="app-items.js?v=2.6.84"></script>
-<script src="app-daily.js?v=2.6.84"></script>
-<script src="app-ui.js?v=2.6.84"></script>
+<script src="app-data.js?v=2.6.85"></script>
+<script src="app-sync.js?v=2.6.85"></script>
+<script src="app-charts.js?v=2.6.85"></script>
+<script src="app-items.js?v=2.6.85"></script>
+<script src="app-daily.js?v=2.6.85"></script>
+<script src="app-ui.js?v=2.6.85"></script>
 </body>
 </html>

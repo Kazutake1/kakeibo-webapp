@@ -3,6 +3,29 @@ const tabs=[['dashboard','概要'],['expense','支出'],['income','収入'],['bu
 const EXPENSE_CALENDAR_TYPES=['variable','self'];
 let mobileDailyDate = new Date();
 let expenseHistoryFilter='nonvariable';
+// Bind only known actions within their original screen containers. Arguments
+// are escaped data, never executable strings; re-rendering keeps the listener.
+function initUiActions(){
+  const groups=[
+    ['expenseHistoryFilters',{'expense-filter':d=>window.setExpenseHistoryFilter(d.uiValue)}],
+    ['expenseHistoryList',{'budget-settings':()=>window.openFixedBudgetSettings(),'expense-edit':d=>window.editTxEncoded(d.uiValue),'expense-delete':d=>window.deleteExpenseHistoryTx(d.uiValue)}],
+    ['expenseCategoryList',{'expense-day-entry':d=>window.openPageDailyEntryType(d.uiType,d.uiValue),'expense-day-history':d=>window.openPageDailyHistoryType(d.uiType,d.uiValue)}],
+    ['incomeCategoryList',{'income-day-entry':d=>window.openPageDailyEntry('income',d.uiValue),'income-day-history':d=>window.openPageDailyHistory('income',d.uiValue)}],
+    ['incomeMobileOverview',{'income-detail':d=>window.openIncomeMonthDetail(d.uiValue)}],
+    ['incomeDesktopOverview',{'income-detail':d=>window.openIncomeMonthDetail(d.uiValue),'income-edit':d=>window.editIncomeMonthTx(d.uiValue)}],
+    ['incomeMonthDialog',{'income-edit':d=>window.editIncomeMonthTx(d.uiValue),'income-delete':d=>window.deleteIncomeMonthTx(d.uiValue)}],
+    ['expenseCalendarWrap',{'calendar-entry':d=>window.quickAddType(d.uiDate,d.uiType,d.uiValue)}]
+  ];
+  for(const [id,actions] of groups){
+    const root=document.getElementById(id);
+    if(!root)continue;
+    root.addEventListener('click',event=>{
+      const control=event.target instanceof Element?event.target.closest('[data-ui-action]'):null;
+      if(!control||!root.contains(control)||!Object.prototype.hasOwnProperty.call(actions,control.dataset.uiAction))return;
+      actions[control.dataset.uiAction](control.dataset);
+    });
+  }
+}
 function initNav(){for(const [k,l] of tabs){const b=document.createElement('button');b.className='tab'+(k==='dashboard'?' active':'');b.textContent=l;b.dataset.tab=k;document.querySelector('#tabs').appendChild(b);const m=b.cloneNode(true);m.className=k==='dashboard'?'active':'';m.dataset.tab=k;document.querySelector('#mobileNav').appendChild(m)} document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showPanel(b.dataset.tab))}
 function showPanel(k){
   document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===k));
@@ -23,7 +46,7 @@ function renderExpenseHistory(){
   const filters=document.getElementById('expenseHistoryFilters');
   const list=document.getElementById('expenseHistoryList');
   if(!filters||!list)return;
-  filters.innerHTML=EXPENSE_HISTORY_FILTERS.map(([key,label])=>`<button type="button" class="expense-history-filter${expenseHistoryFilter===key?' active':''}" onclick="setExpenseHistoryFilter('${key}')">${label}</button>`).join('');
+  filters.innerHTML=EXPENSE_HISTORY_FILTERS.map(([key,label])=>`<button type="button" class="expense-history-filter${expenseHistoryFilter===key?' active':''}" data-ui-action="expense-filter" data-ui-value="${key}">${label}</button>`).join('');
 
   let rows=monthTx().filter(t=>t.type!=='income'&&!isBudgetExpenseType(t.type));
   if(expenseHistoryFilter==='nonvariable')rows=rows.filter(t=>t.type!=='variable');
@@ -37,7 +60,7 @@ function renderExpenseHistory(){
     <div class="expense-history-date">毎月</div>
     <div class="expense-history-main"><span class="expense-history-type">${t.label}</span><strong>予算から自動計上</strong><span>当月の${t.label}合計</span>${legacyNote}</div>
     <div class="expense-history-amount">${money(budgetTypeSum(t.key))}</div>
-    <div class="expense-history-actions"><button type="button" class="expense-history-edit" onclick="openFixedBudgetSettings()">予算設定へ</button></div>
+    <div class="expense-history-actions"><button type="button" class="expense-history-edit" data-ui-action="budget-settings">予算設定へ</button></div>
   </div>`
   }).join('');
 
@@ -50,7 +73,7 @@ function renderExpenseHistory(){
       <div class="expense-history-date">${escapeHtml(date)}</div>
       <div class="expense-history-main"><span class="expense-history-type">${escapeHtml(typeLabel)}</span><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span></div>
       <div class="expense-history-amount">${money(t.amount)}</div>
-      <div class="expense-history-actions"><button type="button" class="expense-history-edit" onclick="editTxEncoded('${encodeArg(t.id)}')">編集</button><button type="button" class="expense-history-delete" onclick="deleteExpenseHistoryTx('${encodeArg(t.id)}')">削除</button></div>
+      <div class="expense-history-actions"><button type="button" class="expense-history-edit" data-ui-action="expense-edit" data-ui-value="${escapeHtml(encodeArg(t.id))}">編集</button><button type="button" class="expense-history-delete" data-ui-action="expense-delete" data-ui-value="${escapeHtml(encodeArg(t.id))}">削除</button></div>
     </div>`
   }).join('');
   list.innerHTML=budgetHtml+txHtml||'<div class="expense-history-empty">該当する支出はありません</div>';
@@ -425,11 +448,9 @@ function renderMobilePage(kind){
   list.innerHTML=groups.some(group=>group.cats.length)?groups.map(group=>{
     const rows=group.cats.map(cat=>{
       const amount=sum(tx.filter(t=>t.type===group.type&&t.category===cat).map(t=>t.amount));
-      const action=kind==='income'
-        ?(amount?`openPageDailyHistory('income','${encodeArg(cat)}')`:`openPageDailyEntry('income','${encodeArg(cat)}')`)
-        :(amount?`openPageDailyHistoryType('${group.type}','${encodeArg(cat)}')`:`openPageDailyEntryType('${group.type}','${encodeArg(cat)}')`);
+      const action=kind==='income'?(amount?'income-day-history':'income-day-entry'):(amount?'expense-day-history':'expense-day-entry');
       const color=palette[colorIndex++%palette.length];
-      return `<button type="button" class="day-cat-row" data-calendar-type="${group.type}" onclick="${action}">
+      return `<button type="button" class="day-cat-row" data-calendar-type="${group.type}" data-ui-action="${action}" data-ui-type="${escapeHtml(group.type)}" data-ui-value="${escapeHtml(encodeArg(cat))}">
         <span class="day-cat-main"><i class="day-cat-dot" style="background:${color}"></i><span class="day-cat-name">${escapeHtml(cat)}</span></span>
         <span class="day-cat-action">${amount?`<strong class="day-cat-amount">${money(amount)}</strong>`:`<span class="day-cat-add">＋追加</span>`}<span class="day-cat-arrow">›</span></span>
       </button>`
@@ -513,7 +534,7 @@ function renderMobileIncomeOverview(){
     const amount=sum(rows.map(t=>t.amount));
     const icon=icons[Math.min(index,3)];
     const encoded=encodeArg(category);
-    return `<button type="button" class="income-category-row" onclick="openIncomeMonthDetail('${encoded}')"><span class="income-category-symbol color-${index%4}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span><span class="income-category-name"><strong>${escapeHtml(category)}</strong><small>${selectedLabel}の合計 ${money(amount)}</small></span><span class="income-category-count">${rows.length}件</span><span class="income-category-arrow" aria-hidden="true">›</span></button>`;
+    return `<button type="button" class="income-category-row" data-ui-action="income-detail" data-ui-value="${escapeHtml(encoded)}"><span class="income-category-symbol color-${index%4}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span><span class="income-category-name"><strong>${escapeHtml(category)}</strong><small>${selectedLabel}の合計 ${money(amount)}</small></span><span class="income-category-count">${rows.length}件</span><span class="income-category-arrow" aria-hidden="true">›</span></button>`;
   }).join('');
 }
 function renderDesktopIncomeOverview(){
@@ -563,13 +584,13 @@ function renderDesktopIncomeOverview(){
   document.getElementById('incomeDesktopCategories').innerHTML=catsFor('income').map((category,index)=>{
     const rows=periodItems.filter(t=>t.category===category);
     const amount=sum(rows.map(t=>t.amount));
-    return `<button type="button" class="income-desktop-category-row" onclick="openIncomeMonthDetail('${encodeArg(category)}')"><span class="income-desktop-category-name"><i style="background:${categoryColors[index%categoryColors.length]}"></i>${escapeHtml(category)}</span><strong>${money(amount)}</strong></button>`
+    return `<button type="button" class="income-desktop-category-row" data-ui-action="income-detail" data-ui-value="${escapeHtml(encodeArg(category))}"><span class="income-desktop-category-name"><i style="background:${categoryColors[index%categoryColors.length]}"></i>${escapeHtml(category)}</span><strong>${money(amount)}</strong></button>`
   }).join('');
 
   const recent=[...periodItems].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
   document.getElementById('incomeDesktopRecentRows').innerHTML=recent.length?recent.map(t=>{
     const content=t.item||t.memo||t.category;
-    return `<div class="income-desktop-recent-row"><span>${escapeHtml(t.date.slice(5).replace('-','/'))}</span><span class="income-desktop-recent-category">${escapeHtml(t.category)}</span><span class="income-desktop-recent-content">${escapeHtml(content)}</span><strong>${money(t.amount)}</strong><button type="button" onclick="editIncomeMonthTx('${encodeArg(t.id)}')">編集</button></div>`
+    return `<div class="income-desktop-recent-row"><span>${escapeHtml(t.date.slice(5).replace('-','/'))}</span><span class="income-desktop-recent-category">${escapeHtml(t.category)}</span><span class="income-desktop-recent-content">${escapeHtml(content)}</span><strong>${money(t.amount)}</strong><button type="button" data-ui-action="income-edit" data-ui-value="${escapeHtml(encodeArg(t.id))}">編集</button></div>`
   }).join(''):`<div class="income-desktop-empty">${annual?'この年':'この月'}の収入はありません</div>`;
 }
 function renderIncomeOverviews(){
@@ -601,7 +622,7 @@ function renderIncomeMonthDetail(){
   document.getElementById('incomeMonthMeta').textContent=`${selectedIncomePeriodLabel()} ・ ${rows.length}件 ・ 合計 ${money(sum(rows.map(t=>t.amount)))}`;
   document.getElementById('incomeMonthRows').innerHTML=rows.length?rows.map(t=>{
     const detail=[t.item,t.memo].filter(Boolean).map(x=>escapeHtml(x)).join(' ・ ');
-    return `<div class="income-month-row"><span class="income-month-entry"><strong>${money(t.amount)}</strong><small>${escapeHtml(t.date.slice(5).replace('-','/'))} ・ ${escapeHtml(t.category)}${detail?' ・ '+detail:''}</small></span><span class="income-month-actions"><button type="button" onclick="editIncomeMonthTx('${encodeArg(t.id)}')">編集</button><button type="button" class="income-month-delete" onclick="deleteIncomeMonthTx('${encodeArg(t.id)}')">削除</button></span></div>`;
+    return `<div class="income-month-row"><span class="income-month-entry"><strong>${money(t.amount)}</strong><small>${escapeHtml(t.date.slice(5).replace('-','/'))} ・ ${escapeHtml(t.category)}${detail?' ・ '+detail:''}</small></span><span class="income-month-actions"><button type="button" data-ui-action="income-edit" data-ui-value="${escapeHtml(encodeArg(t.id))}">編集</button><button type="button" class="income-month-delete" data-ui-action="income-delete" data-ui-value="${escapeHtml(encodeArg(t.id))}">削除</button></span></div>`;
   }).join(''):`<div class="daily-history-empty">${incomeGraphPeriod==='year'?'この年':'この月'}の収入はありません</div>`;
 }
 window.openIncomeMonthDetail=(encoded=null)=>{
@@ -688,7 +709,7 @@ function renderTypeCalendar(wrapId,type,cats,label){
         if(!d)return '<td></td>';
         const date=ym()+'-'+String(d).padStart(2,'0');
         const a=sum(rowTx.filter(t=>t.category===row.cat&&t.date===date).map(t=>t.amount));
-        return `<td class="cal-cell" onclick="quickAddType('${date}','${row.type}','${encodeArg(row.cat)}')">${a?`<span class="amt">${money(a)}</span>`:''}</td>`
+        return `<td class="cal-cell" data-ui-action="calendar-entry" data-ui-date="${date}" data-ui-type="${escapeHtml(row.type)}" data-ui-value="${escapeHtml(encodeArg(row.cat))}">${a?`<span class="amt">${money(a)}</span>`:''}</td>`
       }).join('')}<td class="cal-cell"><b>${money(sum(rowTx.filter(t=>t.category===row.cat&&ds.includes(+t.date.slice(-2))).map(t=>t.amount)))}</b></td></tr>`
     }
 
@@ -875,6 +896,6 @@ importInput.onchange=async e=>{
 resetBtn.onclick=()=>{if(confirm('すべての家計簿データを初期化しますか？')){const before=state;state=normalizeState({});if(saveState())render();else state=before}};
 window.addEventListener('resize',()=>scheduleChartDraw(140));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
-initNav();initIPadNavigation();populateType();initQuickEntry();initTheme();initMobileDaily();initIncomeMobileOverview();
+initNav();initUiActions();initIPadNavigation();populateType();initQuickEntry();initTheme();initMobileDaily();initIncomeMobileOverview();
 render();
 initCloudSync();

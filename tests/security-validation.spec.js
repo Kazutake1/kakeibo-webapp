@@ -424,15 +424,10 @@ test('delegated budget editor keeps data and dialog intact on storage failure',a
   expect(after).toEqual(before);
 });
 
-test('strict CSP rehearsal permits delegated budget actions but blocks remaining inline handlers',async({page})=>{
+test('published CSP permits delegated actions and blocks injected inline scripts and handlers',async({page})=>{
   await page.addInitScript(()=>{
     window.__cspViolations=[];
     document.addEventListener('securitypolicyviolation',event=>window.__cspViolations.push(event.effectiveDirective));
-  });
-  await page.route('http://127.0.0.1:4173/',async route=>{
-    const response=await route.fetch();
-    const html=await response.text();
-    await route.fulfill({response,body:html.replace('<meta charset="utf-8" />','<meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="script-src \'self\'; script-src-attr \'none\'; object-src \'none\'">')});
   });
   await page.goto('/');
   await page.locator('#tabs [data-tab="budget"]').click();
@@ -450,8 +445,15 @@ test('strict CSP rehearsal permits delegated budget actions but blocks remaining
   await page.locator('#tabs [data-tab="expense"]').click();
   const filterBefore=await page.evaluate(()=>expenseHistoryFilter);
   await page.locator('#expenseHistoryFilters button').nth(1).click();
-  expect(await page.evaluate(()=>expenseHistoryFilter)).toBe(filterBefore);
-  await expect.poll(()=>page.evaluate(()=>window.__cspViolations.includes('script-src-attr'))).toBe(true);
+  expect(await page.evaluate(()=>expenseHistoryFilter)).not.toBe(filterBefore);
+  expect(await page.evaluate(()=>document.querySelectorAll('[onclick],[onerror],[onload]').length)).toBe(0);
+  expect(await page.evaluate(()=>window.__cspViolations)).toEqual([]);
+  await page.evaluate(()=>{
+    const s=document.createElement('script');s.textContent='window.__injectedInlineScript=true';document.body.append(s);
+    const b=document.createElement('button');b.setAttribute('onclick','window.__injectedInlineHandler=true');document.body.append(b);b.click();
+  });
+  await expect.poll(()=>page.evaluate(()=>window.__cspViolations.length)).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(()=>[window.__injectedInlineScript,window.__injectedInlineHandler])).toEqual([undefined,undefined]);
   await page.locator('#tabs [data-tab="budget"]').click();
   const dialogs=[];
   page.on('dialog',async dialog=>{dialogs.push(dialog.type());await dialog.dismiss()});
