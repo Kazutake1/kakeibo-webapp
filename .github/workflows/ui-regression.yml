@@ -36,7 +36,7 @@ jobs:
       - name: Verify deployment exclusions and unchanged app files
         run: |
           set -euo pipefail
-          for entry in docs scripts tests package.json package-lock.json playwright.config.js; do
+          for entry in docs scripts tests AGENTS.md AGENTS.html package.json package-lock.json playwright.config.js; do
             test ! -e "_site/$entry"
           done
           for file in index.html ./app-*.js ./style-*.css sw.js manifest.json icon-192.png icon-512.png; do

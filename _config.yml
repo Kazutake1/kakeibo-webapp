@@ -17,3 +17,4 @@ exclude:
   - "package.json"
   - "package-lock.json"
   - "playwright.config.js"
+  - "AGENTS.md"
